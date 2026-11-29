@@ -444,6 +444,7 @@ def synthesize(a):
 
 
 def add_commands(sub):
+    sub.add_parser('doctor', help='check Python environments, dependencies and CUDA')
     p=sub.add_parser('generate',help='label explicit prompts with a teacher; review the resulting candidates')
     for key in ('schema','prompts','output','model','base-url'): p.add_argument('--'+key,required=True)
     p.add_argument('--api-key-env'); p.add_argument('--confirm-send',action='store_true')

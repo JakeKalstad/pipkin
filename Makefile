@@ -36,10 +36,19 @@ install-xlsx:
 		python3 -m venv "$$venv"; \
 		"$$venv/bin/python" -m pip install 'openpyxl>=3.1,<4'
 
-.PHONY: install-model-lab test-model-lab
+.PHONY: install-model-lab install-model-lab-core test-model-lab
+MODEL_LAB_PYTHON ?= python3
+MODEL_LAB_CORE_VENV ?= $(HOME)/.config/pipkin/model-lab-core-venv
+install-model-lab-core:
+	$(MODEL_LAB_PYTHON) -I -m venv "$(MODEL_LAB_CORE_VENV)"
+	"$(MODEL_LAB_CORE_VENV)/bin/python" -I -m pip install -r requirements-model-lab-core.txt
+	"$(MODEL_LAB_CORE_VENV)/bin/python" -I -m pip check
+	"$(MODEL_LAB_CORE_VENV)/bin/python" -I -c 'import jsonschema, lark; print("Model Lab core ready")'
+
 install-model-lab:
-	python3 -m venv .venv-model-lab
-	.venv-model-lab/bin/python -m pip install -r requirements-model-lab.txt
+	$(MODEL_LAB_PYTHON) -I -m venv .venv-model-lab
+	.venv-model-lab/bin/python -I -m pip install -r requirements-model-lab.txt
+	.venv-model-lab/bin/python -I -m pip check
 
 test-model-lab:
 	python3 -m unittest discover -s tests -p 'test_model_lab.py'

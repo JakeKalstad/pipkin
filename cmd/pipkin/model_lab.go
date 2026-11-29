@@ -49,7 +49,13 @@ func runModelLab(args []string) error {
 		}
 		return exportReviewedExample(args[2], args[4])
 	}
-	cmd := modelLabCommand(context.Background(), args)
+	if len(args) > 0 && args[0] == "doctor" {
+		return labDoctor(context.Background(), args[1:], os.Stdout)
+	}
+	cmd, err := checkedLabCommand(context.Background(), args)
+	if err != nil {
+		return err
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
 }

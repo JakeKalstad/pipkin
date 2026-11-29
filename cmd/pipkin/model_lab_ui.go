@@ -118,14 +118,6 @@ func exportReviewedExample(jobDir, output string) error {
 	return err
 }
 
-func modelLabCommand(ctx context.Context, args []string) *exec.Cmd {
-	python := os.Getenv("PIPKIN_TRAIN_PYTHON")
-	if python == "" {
-		python = "python3"
-	}
-	return exec.CommandContext(ctx, python, append([]string{"-u", "-c", modelLabScript}, args...)...)
-}
-
 func labArgs(raw string) ([]string, error) {
 	var a []string
 	if err := json.Unmarshal([]byte(raw), &a); err != nil {
@@ -135,7 +127,7 @@ func labArgs(raw string) ([]string, error) {
 		return nil, errors.New("provide a JSON array of command arguments")
 	}
 	switch a[0] {
-	case "list", "model-ids", "contract-inline", "contract", "dataset", "register", "serve-command", "promote", "active", "validate", "train", "evaluate", "generate", "export-reviewed", "review", "dataset-export", "infer", "synthesize", "review-plan", "merge", "benchmark-promote":
+	case "doctor", "list", "model-ids", "contract-inline", "contract", "dataset", "register", "serve-command", "promote", "active", "validate", "train", "evaluate", "generate", "export-reviewed", "review", "dataset-export", "infer", "synthesize", "review-plan", "merge", "benchmark-promote":
 		return a, nil
 	}
 	return nil, errors.New("unknown Model Lab command")
@@ -157,6 +149,7 @@ func toggle(name, label string) labField {
 }
 
 var labActions = []labAction{
+	{"doctor", "Check Python dependencies and CUDA (doctor)", nil},
 	{"list", "Registry (CLI listing)", nil},
 	{"model-ids", "Discover served model IDs", []labField{lf("base-url", "OpenAI-compatible endpoint", "http://127.0.0.1:8000/v1"), opt("api-key-env", "API key environment variable name", ""), toggle("confirm-send", "Authorize endpoint request")}},
 	{"contract", "Save output contract", []labField{lf("name", "Contract name", ""), lf("schema", "Schema file", "examples/model-lab/schema.json")}},
@@ -261,7 +254,7 @@ func (a *App) modelLabTUI(reader *bufio.Reader, restore func()) {
 	}
 }
 
-var labPage = template.Must(template.New("lab").Parse(`<!doctype html><html><head><meta charset="utf-8"><title>Pipkin Model Lab</title><style>body{font:16px system-ui;max-width:980px;margin:2rem auto;padding:0 1rem;background:#15191f;color:#eee}a{color:#9bd}textarea,pre,input:not([type=checkbox]){width:100%;box-sizing:border-box;background:#202732;color:#eee;padding:.6rem;border:1px solid #566273;white-space:pre-wrap;overflow-wrap:anywhere}button{padding:.6rem;margin:.5rem 0}code{color:#bde}details{border:1px solid #394352;padding:.75rem;margin:.5rem 0;border-radius:5px}summary{cursor:pointer;font-weight:600}label{display:block;margin:.6rem 0}small{color:#b6c2d1}</style></head><body><a href="/">Pipkin</a><h1>Model Lab</h1><p>Contract → dataset → training → evaluation → promotion → inference</p><p>State: {{.Status}} · <a href="/model-lab">Refresh</a></p>{{if .Enabled}}{{$token:=.Token}}<h2>Registry</h2><p><code>{{.Registry.Root}}</code> · Entries are immutable versions. Register a new name to revise a contract or adapter. Registry entries are local metadata, not proof of live deployment or integrity.</p>{{if .Registry.Error}}<p>{{.Registry.Error}}</p>{{end}}{{if .Registry.Entries}}<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;text-align:left"><thead><tr><th>Kind</th><th>Name / ID</th><th>Details</th></tr></thead><tbody>{{range .Registry.Entries}}<tr><td>{{.Kind}}</td><td><a href="/model-lab?kind={{.Kind}}&name={{.Name}}">{{.Name}}</a></td><td>{{.Description}}</td></tr>{{end}}</tbody></table></div>{{else}}<p>No registered entries yet. Create a contract below or use a bundled schema.</p>{{end}}{{if .Registry.Detail}}<details open><summary>{{.Registry.Selected.Kind}} / {{.Registry.Selected.Name}} — details</summary><p><code>{{.Registry.Selected.Path}}</code></p><p>Dataset previews show the first five examples. Applicable workflow fields below are prefilled from this selection.</p><pre>{{.Registry.Detail}}</pre></details>{{end}}
+var labPage = template.Must(template.New("lab").Parse(`<!doctype html><html><head><meta charset="utf-8"><title>Pipkin Model Lab</title><style>body{font:16px system-ui;max-width:980px;margin:2rem auto;padding:0 1rem;background:#15191f;color:#eee}a{color:#9bd}textarea,pre,input:not([type=checkbox]){width:100%;box-sizing:border-box;background:#202732;color:#eee;padding:.6rem;border:1px solid #566273;white-space:pre-wrap;overflow-wrap:anywhere}button{padding:.6rem;margin:.5rem 0}code{color:#bde}details{border:1px solid #394352;padding:.75rem;margin:.5rem 0;border-radius:5px}summary{cursor:pointer;font-weight:600}label{display:block;margin:.6rem 0}small{color:#b6c2d1}</style></head><body><a href="/">Pipkin</a><h1>Model Lab</h1><p>Contract → dataset → training → evaluation → promotion → inference</p><p>State: {{.Status}} · <a href="/model-lab">Refresh</a></p>{{if .Enabled}}{{$token:=.Token}}<h2>Dependency health</h2><p>Core checks imports; training checks installed package metadata only on this page. Run doctor below for actual training imports and CUDA availability.</p>{{range .Health}}<details open><summary>{{.Tier}} — {{if .Ready}}Package checks passed{{else}}Needs attention{{end}}</summary><p>Interpreter: <code>{{.Path}}</code> · {{.Source}} · Python {{.Version}} · virtual environment: {{.Isolated}}</p>{{if .Error}}<p>{{.Error}}</p>{{end}}<ul>{{range $name,$version := .Packages}}<li>{{$name}}: {{$version}}</li>{{end}}</ul><p>Setup: <code>{{.Install}}</code></p></details>{{end}}<h2>Registry</h2><p><code>{{.Registry.Root}}</code> · Entries are immutable versions. Register a new name to revise a contract or adapter. Registry entries are local metadata, not proof of live deployment or integrity.</p>{{if .Registry.Error}}<p>{{.Registry.Error}}</p>{{end}}{{if .Registry.Entries}}<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;text-align:left"><thead><tr><th>Kind</th><th>Name / ID</th><th>Details</th></tr></thead><tbody>{{range .Registry.Entries}}<tr><td>{{.Kind}}</td><td><a href="/model-lab?kind={{.Kind}}&name={{.Name}}">{{.Name}}</a></td><td>{{.Description}}</td></tr>{{end}}</tbody></table></div>{{else}}<p>No registered entries yet. Create a contract below or use a bundled schema.</p>{{end}}{{if .Registry.Detail}}<details open><summary>{{.Registry.Selected.Kind}} / {{.Registry.Selected.Name}} — details</summary><p><code>{{.Registry.Selected.Path}}</code></p><p>Dataset previews show the first five examples. Applicable workflow fields below are prefilled from this selection.</p><pre>{{.Registry.Detail}}</pre></details>{{end}}
 {{if .ServedEndpoint}}<p>Last discovered endpoint: <code>{{.ServedEndpoint}}</code></p><ul>{{range .ServedModels}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}<datalist id="lab-endpoint">{{range .Registry.Endpoints}}<option value="{{.}}"></option>{{end}}</datalist><datalist id="lab-schema">{{range .Registry.Schemas}}<option value="{{.}}"></option>{{end}}</datalist><datalist id="lab-model">{{range .Registry.Models}}<option value="{{.}}"></option>{{end}}</datalist><datalist id="lab-name">{{range .Registry.Names}}<option value="{{.}}"></option>{{end}}</datalist><datalist id="lab-run">{{range .Registry.Runs}}<option value="{{.}}"></option>{{end}}</datalist><datalist id="lab-data">{{range .Registry.Data}}<option value="{{.}}"></option>{{end}}</datalist>
 <details{{if .Registry.SchemaDraft}} open{{end}}><summary>{{if .Registry.SchemaDraft}}Create a new version of this schema{{else}}Create a schema in the browser{{end}}</summary><form method="post"><input type="hidden" name="csrf" value="{{$token}}"><input type="hidden" name="guided" value="contract-inline"><label>New contract name<input name="name" required placeholder="tickets-v2"></label><label>JSON Schema<textarea name="schema-json" rows="8" required placeholder='{"type":"object"}'>{{.Registry.SchemaDraft}}</textarea></label><label><input type="checkbox" name="confirm" value="yes" required> Register this new immutable version locally.</label><button name="action" value="run">Create contract</button></form></details><h2>Workflow actions</h2>{{range .Actions}}<details><summary>{{.Title}}</summary><form method="post"><input type="hidden" name="csrf" value="{{$token}}"><input type="hidden" name="guided" value="{{.Name}}">{{range .Fields}}<label>{{if .Flag}}<input type="checkbox" name="{{.Name}}" value="yes"> {{.Label}}{{else}}{{.Label}}<input name="{{.Name}}" value="{{.Default}}" {{if eq .Name "schema"}}list="lab-schema"{{else if eq .Name "model"}}list="lab-model"{{else if eq .Name "name"}}list="lab-name"{{else if eq .Name "run"}}list="lab-run"{{else if eq .Name "data"}}list="lab-data"{{else if eq .Name "base-url"}}list="lab-endpoint"{{end}} {{if not .Optional}}required{{end}}>{{end}}</label>{{end}}<label><input type="checkbox" name="confirm" value="yes" required> Authorize this local operation and the specified files/endpoints.</label><button name="action" value="run">Run {{.Name}}</button></form></details>{{end}}<details><summary>Advanced CLI arguments</summary><form method="post"><input type="hidden" name="csrf" value="{{.Token}}"><label>JSON array of arguments (no shell)<textarea name="args" rows="5">["list"]</textarea></label><label><input type="checkbox" name="confirm" value="yes" required> Authorize this local operation.</label><button name="action" value="run">Run</button></form></details><form method="post"><input type="hidden" name="csrf" value="{{.Token}}"><button name="action" value="cancel">Cancel running command</button></form>{{else}}<p>Execution disabled. Start the loopback server with PIPKIN_MODEL_LAB_WEB=1 to enable.</p>{{end}}<h2>Job output</h2><small>Local logs are retained under Pipkin outputs/model-lab-logs. Review them before sharing.</small><pre>{{.Log}}</pre></body></html>`))
 
@@ -322,7 +315,7 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 		s.cancel = cancel
 		s.status = "running " + args[0]
 		s.logPath = log.Name()
-		cmd := modelLabCommand(ctx, args)
+		var cmd *exec.Cmd
 		if args[0] == "export-reviewed" {
 			exe, e := os.Executable()
 			if e != nil {
@@ -335,12 +328,30 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 			}
 			cmd = exec.CommandContext(ctx, exe, append([]string{"model-lab"}, args...)...)
 		}
-		cmd.Stdout = log
-		cmd.Stderr = log
-		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-		cmd.WaitDelay = 10 * time.Second
+		if cmd != nil {
+			cmd.Stdout = log
+			cmd.Stderr = log
+			cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+			cmd.WaitDelay = 10 * time.Second
+		}
 		go func() {
-			err := cmd.Run()
+			var err error
+			if args[0] == "doctor" {
+				err = labDoctor(ctx, args[1:], log)
+			} else if cmd == nil {
+				cmd, err = checkedLabCommand(ctx, args)
+				if err == nil {
+					cmd.Stdout = log
+					cmd.Stderr = log
+					cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+					cmd.WaitDelay = 10 * time.Second
+				}
+			}
+			if err == nil && cmd != nil {
+				err = cmd.Run()
+			} else if err != nil {
+				fmt.Fprintln(log, err)
+			}
 			_ = log.Close()
 			cancel()
 			s.mu.Lock()
@@ -368,6 +379,10 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 		http.Error(w, "GET or POST required", 405)
 		return
 	}
+	var health []labHealth
+	if enabled {
+		health = []labHealth{probeLab(r.Context(), false, false, true, true), probeLab(r.Context(), true, false, false, true)}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	logText := ""
@@ -394,5 +409,5 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 		registry = labRegistrySnapshot(r.URL.Query().Get("kind"), r.URL.Query().Get("name"))
 		registry.Models = append(registry.Models, s.servedModels...)
 	}
-	_ = labPage.Execute(w, map[string]any{"Token": token, "Status": s.status, "Log": logText, "Enabled": enabled, "Actions": labActionsFor(registry), "ServedEndpoint": s.servedEndpoint, "ServedModels": s.servedModels, "Registry": registry})
+	_ = labPage.Execute(w, map[string]any{"Token": token, "Status": s.status, "Log": logText, "Enabled": enabled, "Actions": labActionsFor(registry), "ServedEndpoint": s.servedEndpoint, "ServedModels": s.servedModels, "Registry": registry, "Health": health})
 }

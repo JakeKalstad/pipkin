@@ -192,6 +192,18 @@ Train a tiny support-ticket classifier for a fictional software company. It rout
 
 The [bundled demo](examples/model-lab/ticket-demo/README.md) contains a schema, 48 labelled synthetic training examples, 12 independent holdout examples and a separate demonstration prompt. This is a learning exercise, not evidence of production quality. The existing six-example smoke fixtures remain available.
 
+### A0. Install lightweight Model Lab (no GPU required)
+
+This is enough for validation, dataset management, constrained inference and evaluation against any compatible model server. Run from the checkout:
+
+```sh
+make build
+make install-model-lab-core
+"$PIPKIN_BIN" model-lab doctor
+```
+
+The core environment is installed under `~/.config/pipkin/model-lab-core-venv` and discovered automatically. If you prefer Python 3.12, use `make install-model-lab-core MODEL_LAB_PYTHON="$(uv python find 3.12)"` after `uv python install 3.12`. No activation or export is necessary. Core-only users can skip training and use the bundled schema/prompt with a served base model. If an old `PIPKIN_TRAIN_PYTHON` override is set, unset it or point `PIPKIN_MODEL_LAB_PYTHON` to the core interpreter explicitly. `doctor` may report training unavailable while core readiness is true; that is expected on CPU-only machines.
+
 ### A. Set up training
 
 Stop vLLM before training on a shared GPU. Use the original model weights rather than an AWQ checkpoint. Run from the repository root in the isolated Pipkin shell from section 2.
@@ -203,8 +215,7 @@ uv venv --python 3.12 --seed .venv-model-lab
 uv pip install --python .venv-model-lab/bin/python torch --torch-backend=auto
 uv pip install --python .venv-model-lab/bin/python -r requirements-model-lab.txt
 uv pip check --python .venv-model-lab/bin/python
-export PIPKIN_TRAIN_PYTHON="$PWD/.venv-model-lab/bin/python"
-"$PIPKIN_TRAIN_PYTHON" -c 'import torch, transformers, peft, trl, bitsandbytes; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))'
+"$PIPKIN_BIN" model-lab doctor --training
 ```
 
 If the CUDA check fails, install a compatible PyTorch build using the [official selector](https://pytorch.org/get-started/locally/). Do not mix the vLLM and training dependencies.
@@ -303,7 +314,7 @@ Start Pipkin from the **repository root** with the isolated environment above (t
 PIPKIN_MODEL_LAB_WEB=1 LISTEN_URL=http://127.0.0.1:8787 "$PIPKIN_BIN" --web .
 ```
 
-Visit <http://127.0.0.1:8787/model-lab>. The registry table lists contracts, reviewed datasets, adapters and active selections. Open an entry to inspect its schema, sample records or manifest. Create a new contract by pasting JSON directly, or register an existing file. Form fields suggest registered schema paths, model IDs and run directories. Use **Discover served model IDs** to query the exact endpoint explicitly; the discovered IDs remain visible during the current web-server session. Register a new immutable name for revisions, export datasets for training, and use the existing evaluation and promotion controls. In the terminal use `M`; for scripting use `pipkin model-lab --help`. Registry metadata does not itself prove that artifacts pass integrity checks or that an adapter is currently served.
+Visit <http://127.0.0.1:8787/model-lab>. The Dependency health panel shows both interpreter paths and package status. Run its doctor action to check actual training imports and CUDA availability. The registry table lists contracts, reviewed datasets, adapters and active selections. Open an entry to inspect its schema, sample records or manifest. Create a new contract by pasting JSON directly, or register an existing file. Form fields suggest registered schema paths, model IDs and run directories. Use **Discover served model IDs** to query the exact endpoint explicitly; the discovered IDs remain visible during the current web-server session. Register a new immutable name for revisions, export datasets for training, and use the existing evaluation and promotion controls. In the terminal use `M`; for scripting use `pipkin model-lab --help`. Registry metadata does not itself prove that artifacts pass integrity checks or that an adapter is currently served.
 
 ## 8. Docker alternative
 
@@ -334,7 +345,8 @@ Ensure the container runtime configuration selects provider `vllm`, model `Qwen/
 | Unexpected provider or model | `pipkin --provider-profiles`; named profiles override legacy endpoint/model variables. |
 | 401/403 from a hosted API | API key variable, account access, model ID. |
 | vLLM connection fails | Server readiness, port and `/v1/models`; Docker loopback is not host loopback. |
-| Model Lab cannot import dependencies | `PIPKIN_TRAIN_PYTHON` points to the right interpreter. |
+| Model Lab cannot import dependencies | `make install-model-lab-core`; run `pipkin model-lab doctor` and check interpreter overrides. |
+| Training dependencies or CUDA unavailable | `pipkin model-lab doctor --training`; install the GPU training stack separately. |
 | `ResolvedRevision` import error / system Python packages | Recreate isolated venv using uv and Python 3.12; unset `PYTHONPATH` and `PYTHONHOME`. |
 | `nvcc` unknown `--compress-mode=size` | Disable FlashInfer sampler, use supported attention backend, and check `nvcc --version`, `CUDA_HOME`, `torch.version.cuda`. |
 | CUDA OOM | Stop competing inference, lower sequence length/rank, use smaller base; check compatible PyTorch/bitsandbytes. |

@@ -269,18 +269,24 @@ Use the [operator guide](docs/model-lab.md) for detailed security and operationa
 
 ### Model Lab setup
 
-Use separate Python environments for vLLM and training. On a CUDA Linux machine, install the correct CUDA-compatible PyTorch build using the [official selector](https://pytorch.org/get-started/locally/) before installing the remaining dependencies. `make install-model-lab` is a convenience target, not a guarantee of the correct CUDA build.
+Model Lab has two independent dependency tiers. For inference, schema validation, datasets and evaluation, install only the lightweight core (no PyTorch or CUDA):
 
 ```sh
 make build
-python3 -m venv .venv-model-lab
-source .venv-model-lab/bin/activate
-# Install CUDA-compatible PyTorch for your driver first.
-pip install -r requirements-model-lab.txt
-export PIPKIN_TRAIN_PYTHON="$PWD/.venv-model-lab/bin/python"
-./pipkin model-lab --help
+make install-model-lab-core
+./pipkin model-lab doctor
 ./pipkin model-lab validate --schema examples/model-lab/schema.json --data examples/model-lab/examples.jsonl
 ```
+
+The core installer creates `~/.config/pipkin/model-lab-core-venv`; it is discoverable from any workspace. Install a CUDA-compatible training environment separately when you need LoRA/QLoRA. Use the [official PyTorch selector](https://pytorch.org/get-started/locally/) for your driver, then install `requirements-model-lab.txt` in `.venv-model-lab` (or use `make install-model-lab` if the default PyTorch build is appropriate). The training requirements include the core requirements.
+
+```sh
+./pipkin model-lab doctor --training
+```
+
+Interpreter selection is deterministic: `PIPKIN_MODEL_LAB_PYTHON` overrides the core interpreter, and `PIPKIN_TRAIN_PYTHON` overrides training and remains a backwards-compatible core override when the former is unset. Without overrides, Pipkin discovers `.venv-model-lab-core` or `model-lab-core-venv` for core operations, then `.venv-model-lab` or `model-lab-venv`; training looks only for the training names. Discovery checks the process launch directory, standard Pipkin config directory and selected config directory, in that order for each name; otherwise it uses `python3` on PATH. Use trusted launch directories and interpreters. An explicit invalid override is reported, not silently ignored. If an older override points to a broken environment, unset it or correct its path. The interpreter runs with Python isolated mode and rejects virtual environments configured to inherit system site packages.
+
+`doctor` prints interpreter paths, Python versions, package versions/import failures and CUDA availability. Its default exit status reflects core readiness; `--training` also requires the GPU training stack. `--full-precision` omits bitsandbytes from the training check. Commands preflight required dependencies before executing; registry-only operations and model ID discovery can run without schema libraries. No dependencies are automatically installed. The web Model Lab page displays core import checks and training package discovery without loading CUDA on every refresh. Run its **Check Python dependencies and CUDA (doctor)** action for full diagnostics. This does not prove live vLLM compatibility or successful training.
 
 Press `M` in the TUI to access the numbered menu, or start the web interface:
 
@@ -435,7 +441,8 @@ Active model selection uses the contract hash; inference validates the complete 
 
 | Environment variable | Purpose |
 | --- | --- |
-| `PIPKIN_TRAIN_PYTHON` | Python interpreter for Model Lab |
+| `PIPKIN_MODEL_LAB_PYTHON` | Core Model Lab interpreter override |
+| `PIPKIN_TRAIN_PYTHON` | Training interpreter override; legacy core fallback |
 | `PIPKIN_MODEL_LAB_HOME` | Registry root (default `~/pipkin/model-lab`) |
 | `PIPKIN_MODEL_LAB_WEB=1` | Enable trusted local web execution |
 | `PIPKIN_MODEL_LAB_USE_ACTIVE_EDITS=1` | Opt into routing native vLLM edits to a promoted adapter |
