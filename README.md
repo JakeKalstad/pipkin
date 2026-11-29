@@ -1,29 +1,86 @@
 # Pipkin
 
-**[Quickstart — providers, offline verification, LangGraph, Langfuse and a local fine-tuning demo](QUICKSTART.md)**
+**Your workspace. Your models. Your decisions.**
 
-**[Bundled ticket triage training dataset](examples/model-lab/ticket-demo/README.md)**
-
-**Work with AI. Review its work. Train your own models.**
-
-Pipkin is an open-source workspace tool for focused AI tasks. Choose the files a model should see, ask a question or request a change, and review proposed edits before applying them. Start a research workspace, keep a conversation going, or turn selected files into a ready-to-serve MkDocs site. With Model Lab, build reusable output contracts, curate training datasets, fine-tune local models and evaluate adapters before using them in your everyday workflows.
+**Local-first AI workspaces and model development — from one laptop to a distributed GPU cluster.**
 
 <p align="center">
   <img src="images/logo.svg" alt="Parcel, the Pipkin otter" width="96">
 </p>
 
-- **Choose the context.** Send the files relevant to the task so you can work on a large codebase without sending the whole repository on every request. For a question about a few lines, send a snippet.
-- **Review before applying.** Pipkin saves the original selection, prompt, and result. Compare the returned files with the submitted ZIP or your current workspace, approve changes file by file, and apply them when you’re ready.
-- **Spend tokens deliberately.** Start with one pass. Opt into draft and review passes for harder changes. Text requests keep stable file context ahead of the task to help providers that support prefix caching, and Pipkin records reported token usage.
+Pipkin is an open-source AI workspace and model lifecycle toolkit for software engineering, research, documents and specialised language models. Choose exactly which files a model sees, use local or hosted inference, orchestrate agentic workflows and review proposed changes before they touch your working tree.
 
-- **Teach your local models.** Use hosted or local teachers to generate examples, learn from explicitly approved deliveries, train LoRA/QLoRA adapters, and enforce JSON schemas or grammars at inference time.
+Enable **Model Lab**, turn recurring tasks into reusable output contracts and reviewed datasets, fine-tune models with LoRA or QLoRA, serve adapters through vLLM, and compare them against an independent holdout before promoting them. Start on a single GPU, use a local training container, or explicitly submit distributed DDP or experimental FSDP workloads to your own GPU infrastructure.
+
+**No cloud account, Kubernetes cluster or hosted model subscription is required.** Ordinary workspace operations do not require a GPU; model training and remote compute are optional. Initial dependency and public model downloads may require internet access. Your workspace, delivery history and Model Lab registry remain local by default; your selected provider and compute environment determine where requests and training data go.
+
+[**Quickstart**](QUICKSTART.md) · [Model Lab guide](docs/model-lab.md) · [Ticket triage demo](examples/model-lab/ticket-demo/README.md) · [Kubernetes guide](docs/kubernetes.md) · [Distributed training](docs/distributed-training.md) · [Releases](https://github.com/JakeKalstad/pipkin/releases)
+
+## What Pipkin provides
+
+| Area | Capabilities |
+| --- | --- |
+| AI workspace | Selective file context, snippets, persistent conversations, saved ZIP deliveries, per-file diffs, approvals, conflict detection and backups |
+| Software and knowledge work | Software, research, grant, pitch and job-search profiles; Git history; reusable Markdown instructions and skills; CSV/XLSX editing; MkDocs exports |
+| Agents and orchestration | Standard requests, multi-pass review, project-specific workflows and optional LangGraph; selected hosted tools for web research and Python execution |
+| Bring your own models | OpenAI, Anthropic, xAI, DigitalOcean, vLLM and compatible endpoints; named provider profiles and token usage tracking |
+| Structured inference | JSON Schema, choices, regex, grammar and raw-text contracts; validation and compatible vLLM constrained decoding |
+| Dataset development | Teacher-generated examples, manual review, deduplication, immutable registry entries and explicit export of approved deliveries |
+| Model development | Supervised LoRA/QLoRA, independent holdout evaluation, adapter registration, vLLM serving, quality-gated promotion and optional active-model routing |
+| Compute | Native single-GPU training, optional Docker training, Kubernetes GPU Jobs, multi-GPU DDP and experimental multi-node DDP/FSDP |
+| Infrastructure | Saved compute profiles, cluster diagnostics, local job records, optional S3/MinIO artifact transport, Helm RBAC bootstrap and training-image publishing workflow |
+| Interfaces and observability | Terminal, web, VSCodium, CLI, HTTP and MCP for workspace operations; Model Lab CLI/web/TUI; optional Langfuse tracing |
+
+## One continuous workflow
+
+```mermaid
+flowchart LR
+    A[Select context] --> B[Local or hosted model]
+    B --> C[Review delivery]
+    C --> D[Apply approved changes]
+    C -->|Explicit export| E[Reviewed examples]
+    T[Teacher or manual labels] --> E
+    E --> F[Contract and dataset]
+    F --> G[Fine-tune adapter]
+    G --> H[Serve with vLLM]
+    H --> I[Evaluate on holdout]
+    I -->|Pass quality gates| J[Promote model]
+    I -->|Improve examples| E
+    J --> B
+```
+
+Not every task needs training or an agent. Use a single inference call for simple work, add review passes when worthwhile, and train a specialist only when the task repeats often enough to justify it. Human approval remains separate from model verification.
 
 I built Pipkin after a few tools I’d written turned into a Rube Goldberg machine. I wanted the same workflow in a terminal, browser, and VSCodium. **Parcel** is the otter who carries the ZIP.
 
 Yes, this does involve reading a diff. We appreciate your patience with this legacy workflow. In recognition of this inconvenience, we’ve provided a TUI and an animal mascot.
 
-
 ![Pipkin landing screen](images/landing.png)
+
+## Get started
+
+From a source checkout on a Unix host (Go 1.23+, make; Python with venv for optional helpers):
+
+```sh
+make build
+./pipkin .
+```
+
+Or open the local browser interface:
+
+```sh
+LISTEN_URL=http://127.0.0.1:8787 PIPKIN_MODEL_LAB_WEB=1 ./pipkin --web .
+```
+
+Visit <http://127.0.0.1:8787>. Choose a provider profile before sending a request. The [Quickstart](QUICKSTART.md) walks through an isolated configuration, OpenAI, Anthropic, xAI, vLLM, LangGraph, Langfuse and a complete fine-tuning demo. To verify the plumbing without credentials or a GPU:
+
+```sh
+python3 -m venv .venv-quickstart
+.venv-quickstart/bin/python -m pip install 'jsonschema>=4.23,<5' 'lark>=1.2,<2'
+make quickstart-smoke QUICKSTART_PYTHON="$PWD/.venv-quickstart/bin/python"
+```
+
+This uses a mock model server, not a real language model. For installed binaries see [Download or run in Docker](#download-or-run-in-docker).
 
 ## Choose a workflow
 
@@ -38,22 +95,12 @@ Yes, this does involve reading a diff. We appreciate your patience with this leg
 | Train, evaluate or serve a specialised local model | [Model Lab](#model-lab) |
 | Enforce JSON, choices, regex or grammar output | [Output contracts](#output-contracts) |
 | Learn from approved file edits | [Learn from approved deliveries](#learn-from-approved-deliveries) |
+| Train without installing host GPU Python dependencies | [Local container training](#local-container-training) |
+| Borrow GPUs from a cluster | [Optional Kubernetes compute](#optional-kubernetes-compute) |
+| Train across multiple GPUs or nodes | [Distributed GPU training](#distributed-gpu-training-optional) |
 | Connect another tool | [HTTP API](#web-http-api) or [MCP](#mcp) |
 
 From an installed binary, run `pipkin .` for the terminal picker. To open the browser interface, set `LISTEN_URL=http://127.0.0.1:8787` and run `pipkin --web .`. Choose a [provider profile](#switch-between-model-providers) before sending a model request. Workspace files and saved history live locally. The selected provider determines where inference runs.
-
-## What Pipkin provides
-
-| Workspace tools | Model development |
-| --- | --- |
-| Terminal, browser, VSCodium, CLI and MCP | Model Lab CLI, terminal menu and local web dashboard |
-| Selective context, saved conversations and reviewable ZIP deliveries | JSON Schema, choice, regex, grammar and raw-text contracts |
-| Git history, diff approval, conflict checks and backups | Teacher-generated examples, review decisions and dataset registry |
-| Project profiles, Markdown guidance, skills and LangGraph workflows | Local supervised LoRA/QLoRA training, adapter registry and vLLM serving commands |
-| Spreadsheet editing and MkDocs exports | Frozen holdout evaluation, gated promotion and opt-in active model routing |
-| Provider profiles and Langfuse tracing | Aggregate training and evaluation tracing |
-
-The workspace tools do not require a GPU. Model Lab training is a separate, optional host-side workflow. You can use a hosted teacher and a local student, or keep both inference and training on your own infrastructure.
 
 ## Day-to-day workflow
 
@@ -288,13 +335,13 @@ Interpreter selection is deterministic: `PIPKIN_MODEL_LAB_PYTHON` overrides the 
 
 `doctor` prints interpreter paths, Python versions, package versions/import failures and CUDA availability. Its default exit status reflects core readiness; `--training` also requires the GPU training stack. `--full-precision` omits bitsandbytes from the training check. Commands preflight required dependencies before executing; registry-only operations and model ID discovery can run without schema libraries. No dependencies are automatically installed. The web Model Lab page displays core import checks and training package discovery without loading CUDA on every refresh. Run its **Check Python dependencies and CUDA (doctor)** action for full diagnostics. This does not prove live vLLM compatibility or successful training.
 
-Press `M` in the TUI to access the numbered menu, or start the web interface:
+Press `M` in the TUI to access the grouped Model Lab menu, or start the web interface:
 
 ```sh
 PIPKIN_MODEL_LAB_WEB=1 LISTEN_URL=http://127.0.0.1:8787 ./pipkin --web
 ```
 
-The web dashboard has guided forms and an advanced JSON argument array form, runs one subprocess at a time per server, and provides cancellation and a refreshable log tail. Full logs remain under the Pipkin output directory in `model-lab-logs`. Live job status is in memory and does not survive a server restart. Do not expose this unauthenticated administrative UI through a public tunnel or network binding. Web execution is disabled by default and in container mode. The TUI runs commands synchronously. CLI supports advanced options via `COMMAND --help` (except native `export-reviewed`, whose syntax is below). Registry defaults to `~/pipkin/model-lab`, overridden by `PIPKIN_MODEL_LAB_HOME`.
+The web dashboard groups tasks into Try a model, Prepare examples, Fine-tune and serve, Evaluate and promote, Setup and diagnostics, and Optional compute. It includes a registry browser, model-ID discovery, contextual field explanations, suggested defaults, dependency health and an advanced JSON argument array form. It runs one subprocess at a time per server, and provides cancellation and a refreshable log tail. Full logs remain under the Pipkin output directory in `model-lab-logs`. Local subprocess status is in memory and does not survive a server restart. Remote Kubernetes job records persist locally; refresh their cluster status explicitly. Do not expose this unauthenticated administrative UI through a public tunnel or network binding. Web execution is disabled by default and in container mode. The TUI runs commands synchronously. CLI supports advanced options via `COMMAND --help` (except native `export-reviewed`, whose syntax is below). Registry defaults to `~/pipkin/model-lab`, overridden by `PIPKIN_MODEL_LAB_HOME`.
 
 ### Output contracts
 
@@ -312,7 +359,7 @@ SCHEMA=examples/model-lab/schema.json
 | Raw text | A task-specific paragraph | String schema; no decoding constraint required |
 | Pipkin edits | File replacement payload | Bundled edit schema |
 
-Use Draft 2020-12 JSON Schema and JSONL records with `prompt`, optional `system`, and an actual JSON `output` value. Remote references and duplicate system/prompt pairs are rejected. The bundled six examples are plumbing demonstrations, not a production dataset. Raw text uses a string schema with `"x-pipkin-format":"text"`, e.g.:
+Use Draft 2020-12 JSON Schema and JSONL records with `prompt`, optional `system`, and an actual JSON `output` value. Remote references and duplicate system/prompt pairs are rejected. The bundled six examples are plumbing demonstrations. The ticket triage tutorial includes 48 labelled training examples and 12 independent holdout examples; neither dataset establishes production quality. Raw text uses a string schema with `"x-pipkin-format":"text"`, e.g.:
 
 ```json
 {"type":"string","x-pipkin-format":"text","enum":["PASS","FAIL","REVIEW"]}
@@ -361,6 +408,8 @@ Approve and copy/apply every change in a completed review, then deliberately exp
 The exporter verifies archive hashes and rejects unreviewed/rejected/unapplied changes, protected paths and nontext data. It reconstructs the prompt from archived inputs, not the current workspace. This is not necessarily the exact original request (project instructions and omitted context may differ). Inspect exported plaintext for secrets, proprietary code and licensing restrictions. There is no silent harvesting. Do not mix incompatible contracts in a dataset.
 
 ### Train an adapter
+
+For a first run, follow the [ticket triage demo](examples/model-lab/ticket-demo/README.md) and [Quickstart](QUICKSTART.md#6-fine-tuning-demo-cuda). The fictional support-ticket classifier requires no external dataset or paid teacher. Use the same schema and holdout to compare base versus trained model, both with and without output constraints. The demonstration holdout is too small for promotion.
 
 Stop vLLM if sharing one GPU. Use original model weights, not an AWQ checkpoint. Start with 0.6B–1.7B parameters on an 8 GB GPU; rank 8, batch 1, length 1024 and accumulation 8 are conservative defaults, not a VRAM guarantee. QLoRA loads NF4 weights and updates adapters only, with completion-only loss. Overlength examples fail rather than intentionally truncating expected JSON.
 
@@ -421,7 +470,9 @@ Active model selection uses the contract hash; inference validates the complete 
 
 | Command | Purpose |
 | --- | --- |
-| `contract` | Register a named output contract |
+| `doctor` | Inspect core/training dependencies and GPU capabilities |
+| `model-ids` | Discover exact model IDs from an authorised endpoint |
+| `contract` / `contract-inline` | Register a named output contract from a file or inline JSON |
 | `validate` | Validate a JSONL dataset against a contract |
 | `generate` | Label supplied prompts with a teacher model |
 | `synthesize` | Generate candidate prompts and responses from a task description |
@@ -429,7 +480,8 @@ Active model selection uses the contract hash; inference validates the complete 
 | `export-reviewed` | Export a fully approved and applied Pipkin delivery |
 | `merge` | Combine compatible datasets and deduplicate examples |
 | `dataset` / `dataset-export` | Register and export a reviewed dataset |
-| `train` | Fine-tune a local adapter |
+| `train` | Fine-tune an adapter; optional multi-GPU and experimental FSDP |
+| `kube` | Optional local container and Kubernetes compute operations |
 | `register` / `list` | Register a completed adapter and inspect the registry |
 | `serve-command` | Print a vLLM serving command |
 | `evaluate` | Write an evaluation report for a served model |
@@ -449,13 +501,116 @@ Active model selection uses the contract hash; inference validates the complete 
 | `PIPKIN_VLLM_SCHEMA_MODE` | `json_schema`, `structured`, `guided_json` or `off` |
 | `PIPKIN_MODEL_LAB_LANGFUSE=1` | Enable aggregate training/evaluation tracing |
 
-The Model Lab web interface is an administrative interface, not a multi-user training service. Keep it on loopback. Training is host-side; the standard Pipkin Docker image is not a GPU training environment. Registry data and logs are local plaintext: protect them as you would the source code or data they contain.
+The Model Lab web interface is an administrative interface, not a multi-user training service. Keep it on loopback. Native training runs on the host; optional training containers and Kubernetes Jobs provide separate compute paths. The standard Pipkin Docker image is not a GPU training environment. Registry data and logs are local plaintext: protect them as you would the source code or data they contain.
 
 ### Model Lab observability and release checks
 
 Install `langfuse>=3,<4` in the Model Lab Python environment and set `PIPKIN_MODEL_LAB_LANGFUSE=1`, `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` to your instance. Training completion and evaluation emit aggregate spans, without raw prompts or replies. Export failure is nonfatal; verify destination before enabling. This is aggregate tracing, not full Langfuse dataset/experiment management.
 
-Run `make test`, `make test-model-lab`, and `make test-e2e`. Real CUDA training, live vLLM deployment, and Langfuse integration must be checked on the target machine before production use. Model Lab runs with local user privileges; use a dedicated account/workspace when handling untrusted data. No multi-user authentication, distributed GPU scheduler, automatic vLLM reload, or checkpoint resume is provided.
+Run `make test`, `make test-model-lab`, `make test-kubernetes`, `make test-distributed-runtime` (requires PyTorch), and `make test-e2e`. For Helm template checks, use `make helm-check` with Helm installed. Real CUDA training, live vLLM deployment, and Langfuse integration must be checked on the target machine before production use. Model Lab runs with local user privileges; use a dedicated account/workspace when handling untrusted data. No multi-user authentication, automatic vLLM reload, elastic distributed recovery, gang scheduling or checkpoint resume is provided. Optional distributed execution is described below.
+
+## Optional Kubernetes compute
+
+Pipkin is a workstation application first, not a mandatory cloud platform. Compute profiles are distinct from provider profiles: the former choose where training runs, the latter choose where inference requests go. The local registry remains the source of model and dataset selections.
+
+| Execution environment | Requirements | Typical use |
+| --- | --- | --- |
+| Native (default) | Compatible Python/CUDA for training; model endpoint for inference | Personal workstation and offline development with cached assets |
+| Local Docker | Docker, NVIDIA Container Toolkit and training image | Isolate training dependencies on a local GPU |
+| Kubernetes (opt-in) | Existing kubeconfig, GPU-enabled nodes, storage, RBAC and approved images | Borrow remote GPUs, train and serve on a cluster |
+
+The Kubernetes backend uses standard workload resources via `kubectl`, not cloud-specific provisioning APIs. Intended targets include NVIDIA NVKE workload clusters, Amazon EKS, Google GKE, Azure AKS, k3s and self-managed GPU Kubernetes. These are compatibility targets, not individually certified installations. Provision GPU drivers/device plugins, scheduling and storage independently. See the [Kubernetes operator guide](docs/kubernetes.md).
+
+### Local container training
+
+No cluster or host training Python environment is required. Build the training image and run the bundled demo on your workstation:
+
+```sh
+make training-image
+./pipkin model-lab kube container-train \
+  --demo-dir examples/model-lab/ticket-demo \
+  --output "$PWD/ticket-container-$(date +%s)" --confirm-submit
+```
+
+The `kube` command group also contains the local container runner; this particular command does not contact Kubernetes. The default demo uses standard LoRA on one GPU. Register the completed run using the ordinary Model Lab registry. The training image is separate from the standard Pipkin web/CLI container and vLLM inference image.
+
+### Configure remote compute
+
+Enable **Model Lab → Optional compute** in the web UI or terminal (`M`). List contexts, save a profile, and run diagnostics before submitting a workload. Equivalent CLI commands:
+
+```sh
+./pipkin model-lab kube contexts
+./pipkin model-lab kube save-profile --name gpu-lab \
+  --cluster-context YOUR_CONTEXT --cluster-namespace pipkin \
+  --train-image YOUR_REGISTRY/pipkin-training:VERSION \
+  --vllm-image YOUR_VLLM_IMAGE:VERSION
+./pipkin model-lab kube --profile gpu-lab doctor
+```
+
+Profiles are immutable, locally stored configurations containing cluster context, namespace, images and optional storage/scheduling settings, not cloud credentials. Diagnostics inspect permissions and resource availability without launching a GPU workload. The supplied Helm chart at `deploy/helm/pipkin-compute` bootstraps namespace RBAC for approved subjects; it does not create a cluster or allocate GPUs. The training-image GitHub Actions workflow can publish versioned images; build or obtain a verified image before submitting jobs.
+
+### Submit, monitor, retrieve and serve
+
+```sh
+# Preview the plan without creating resources.
+./pipkin model-lab kube --profile gpu-lab train --name ticket-v1 \
+  --demo-dir examples/model-lab/ticket-demo
+# Submit only after reviewing the destination and resource allocation.
+./pipkin model-lab kube --profile gpu-lab train --name ticket-v1 \
+  --demo-dir examples/model-lab/ticket-demo --confirm-submit
+./pipkin model-lab kube jobs
+./pipkin model-lab kube --profile gpu-lab status --name ticket-v1
+./pipkin model-lab kube --profile gpu-lab logs --name ticket-v1
+./pipkin model-lab kube --profile gpu-lab fetch --name ticket-v1 --output ./ticket-kube-v1
+./pipkin model-lab register --name ticket-kube-v1 --run ./ticket-kube-v1
+./pipkin model-lab kube --profile gpu-lab serve --name ticket-v1 \
+  --run ./ticket-kube-v1 --adapter ticket-kube-v1 --confirm-submit
+./pipkin model-lab kube --profile gpu-lab forward --name ticket-v1
+```
+
+The forwarded endpoint can be used by a normal vLLM provider profile in another terminal. Even though it uses a loopback address, requests travel to the remote cluster. The local persistent dashboard records requested GPUs, topology, job status, deployment status and artifact locations. Status refresh is explicit; closing Pipkin or a tunnel does not cancel a job or stop a deployment. Follow the [cleanup instructions](docs/kubernetes.md#cleanup-and-spending) to release GPU resources and storage explicitly.
+
+### Optional S3 and MinIO storage
+
+Small inputs can be staged through a Kubernetes Secret (650 KB combined limit); for larger datasets configure a profile with `--s3-uri`, `--s3-secret` and optional `--s3-endpoint` / `--s3-pod-endpoint`. The cluster needs suitable credentials and network access. Completed runs can be backed up to object storage and fetched with `--from-s3`; retrieval checks file hashes and rejects unsafe paths. Storage remains optional and is not a replacement for shared RWX storage for multi-node execution. Protect training data, model artifacts and credentials, and explicitly authorise any transfers.
+
+### Distributed GPU training (optional)
+
+Choose the strategy based on the bottleneck, not simply the number of available GPUs:
+
+| Strategy | Native | Local Docker | Kubernetes | Purpose |
+| --- | --- | --- | --- | --- |
+| Single GPU | Yes | Yes | Yes | Default, simplest path |
+| Single-node DDP | Yes | Yes | Yes | Higher throughput; model fits on each GPU |
+| Single-node FSDP | Experimental | Experimental | Experimental | Shard model state across GPUs |
+| Multi-node DDP | Experimental | — | Experimental | Distribute work across hosts |
+| Multi-node FSDP | Experimental | — | Experimental | Shard model state across hosts |
+
+DDP replicates model weights and synchronises gradients across workers. FSDP shards parameters, gradients and optimiser state; the current implementation supports unquantized LoRA, transformer-block wrapping, activation checkpointing and consolidated adapter export. FSDP with QLoRA is not supported. Sharding does not eliminate host RAM, activation, temporary allocation or communication requirements.
+
+For a local two-GPU demo, stop competing GPU workloads first:
+
+```sh
+DEMO="$PWD/examples/model-lab/ticket-demo"
+./pipkin model-lab doctor --training --full-precision
+./pipkin model-lab train --model Qwen/Qwen2.5-0.5B-Instruct \
+  --schema "$DEMO/schema.json" --data "$DEMO/train.jsonl" \
+  --holdout-data "$DEMO/holdout.jsonl" --output "$PWD/ticket-ddp-$(date +%s)" \
+  --gpus 2 --parallelism ddp --full-precision \
+  --epochs 2 --rank 4 --max-length 512 --accumulation 1
+```
+
+To preview a two-node, four-GPU Kubernetes FSDP run:
+
+```sh
+./pipkin model-lab kube --profile gpu-lab train --name ticket-fsdp-v1 \
+  --demo-dir examples/model-lab/ticket-demo --nodes 2 --gpus 2 \
+  --parallelism fsdp --storage-class YOUR_RWX_CLASS
+```
+
+`--gpus` is per node. Multi-node execution needs private rendezvous and NCCL peer networking, a current training image, suitable node scheduling and shared ReadWriteMany storage. Pipkin uses Indexed Jobs, deterministic ranks, a headless rendezvous service and rank-zero artifact publication. Native multi-host launch is CLI-only and requires explicit host ranks and shared paths. See the [distributed training guide](docs/distributed-training.md) for complete setup, failure recovery and limitations.
+
+Actual CUDA/NCCL training, multi-node FSDP exports, Docker GPU execution, live object storage and platform-specific deployments require verification on target infrastructure. There is no elastic recovery, gang scheduler, automatic cluster provisioning or checkpoint resume. The local web interface is not a multi-tenant service.
 
 ## End-to-end tests
 
@@ -565,10 +720,14 @@ Uncomment the applicable lines and run `chmod 600 "$HOME/.config/pipkin/.env"`.
 If vLLM is installed and you need to start a test server, run this in a separate terminal:
 
 ```sh
-vllm serve Qwen/Qwen3-0.6B --host 127.0.0.1 --port 8000 --max-model-len 8192
+# Conservative local verification settings; see Quickstart for isolated installation.
+VLLM_USE_FLASHINFER_SAMPLER=0 vllm serve Qwen/Qwen3-0.6B \
+  --host 127.0.0.1 --port 8000 --dtype half --max-model-len 2048 \
+  --max-num-seqs 1 --gpu-memory-utilization 0.80 --enforce-eager \
+  --attention-backend FLASH_ATTN
 ```
 
-Once the model is loaded, check the served ID:
+This is a conservative example for compatible NVIDIA hardware, not a universal backend setting. If FlashInfer compilation fails on an older `nvcc`, the sampling override can help; see the Quickstart for diagnostics. Once the model is loaded, check the served ID:
 
 ```sh
 curl -fsS http://127.0.0.1:8000/v1/models
@@ -988,11 +1147,3 @@ Decisions are stored under each delivery as `decisions.json` and survive closing
 ## Licence
 
 This source code is licensed under the Mozilla Public License 2.0. See [LICENSE](LICENSE).
-
-## Optional Kubernetes compute
-
-Pipkin remains local-first. Native training and inference do not need Kubernetes. For an existing NVIDIA GPU-enabled workload cluster, the optional Model Lab compute section (web, TUI and `pipkin model-lab kube` CLI) supports saved cluster profiles, diagnostics, GPU Jobs (one GPU by default, optional DDP and experimental multi-node/FSDP), persistent local job records, optional S3/MinIO transport, artifact retrieval and vLLM deployment. Local Docker training is also available without Kubernetes. A Helm RBAC bootstrap chart and versioned training-image publishing workflow are included. See [Kubernetes setup and demo](docs/kubernetes.md) for NVKE, EKS, GKE, AKS, k3s and other standard Kubernetes targets, prerequisites and current limitations. Remote compute never activates automatically.
-
-### Distributed GPU training (optional)
-
-Native, Docker and Kubernetes training accept `--gpus N`. Multiple GPUs on one node use PyTorch DDP to distribute examples; each GPU still holds the model. The normal single-GPU workflow is unchanged. See [Distributed GPU training](docs/distributed-training.md) for the bundled demo, diagnostics and verification. Experimental multi-node DDP and FSDP unquantized LoRA are selectable; see the distributed guide for shared storage, networking, and verification requirements.
