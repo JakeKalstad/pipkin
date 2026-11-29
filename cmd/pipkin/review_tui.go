@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -308,6 +309,8 @@ func runReviewScreen(r *bufio.Reader, dir string) error {
 		return nil
 	}
 	idx, scroll := 0, 0
+	// Diff generation invokes git. Cache by file and comparison mode for this review snapshot.
+	diffCache := map[string][]string{}
 	mode := "submitted"
 	focusDiff := false
 	confirm := false
@@ -318,7 +321,12 @@ func runReviewScreen(r *bufio.Reader, dir string) error {
 			idx = len(files) - 1
 		}
 		f := files[idx]
-		lines := diffLines(f, mode)
+		cacheKey := mode + "\x00" + f.Path
+		lines, ok := diffCache[cacheKey]
+		if !ok {
+			lines = diffLines(f, mode)
+			diffCache[cacheKey] = lines
+		}
 		leftW := max(26, min(48, w/3))
 		split := w >= 88
 		if !split {
@@ -328,6 +336,9 @@ func runReviewScreen(r *bufio.Reader, dir string) error {
 		height := max(2, h-7)
 		if promptLabel != "" {
 			height--
+		}
+		if !split {
+			height = max(1, height-2)
 		}
 		if scroll > max(0, len(lines)-height) {
 			scroll = max(0, len(lines)-height)
@@ -374,7 +385,7 @@ func runReviewScreen(r *bufio.Reader, dir string) error {
 				if fileIdx == idx {
 					selectMark = ">"
 				}
-				fileLine = fmt.Sprintf("%s[%s] %-8s %s", selectMark, mark, item.Status, item.Path)
+				fileLine = fmt.Sprintf("%s[%s] %-8s %s", selectMark, mark, item.Status, safeDisplayLine(item.Path))
 				if item.WorkspaceStatus == "changed" || item.WorkspaceStatus == "existing_file_conflict" || item.WorkspaceStatus == "unavailable" {
 					fileLine += " !"
 				}
@@ -391,7 +402,7 @@ func runReviewScreen(r *bufio.Reader, dir string) error {
 			}
 		}
 		if !split {
-			buffer = append(buffer, "", fmt.Sprintf(" DIFF %s [%d/%d] — press Enter to view", f.Path, idx+1, len(files)))
+			buffer = append(buffer, "", trunc(fmt.Sprintf(" DIFF %s [%d/%d] — press Enter to view", safeDisplayLine(f.Path), idx+1, len(files)), w))
 		}
 		buffer = append(buffer, strings.Repeat("─", w), fmt.Sprintf(" %d OK  ·  %d rejected  ·  %d pending  |  Diff: %s  |  Focus: %s", approved, rejected, pending, mode, map[bool]string{true: "diff", false: "files"}[focusDiff]))
 		if confirm {
@@ -586,11 +597,28 @@ func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (in
 		stage    string
 	}
 	var plans []plan
+	// Use archive bytes, not editable review-cache files, for the actual copy.
+	for file, expected := range map[string]string{"input.zip": job.InputSHA256, "result.zip": job.OutputSHA256} {
+		if expected == "" {
+			continue
+		}
+		actual, e := shaFile(filepath.Join(dir, file))
+		if e != nil {
+			return 0, e
+		}
+		if actual != expected {
+			return 0, fmt.Errorf("%s integrity check failed", file)
+		}
+	}
+	archive, err := readArchive(filepath.Join(dir, "result.zip"))
+	if err != nil {
+		return 0, err
+	}
 	for _, f := range files {
 		if d.Decisions[f.Path] != decisionApproved || d.Applied[f.Path] {
 			continue
 		}
-		if !safeRel(f.Path) || filepath.ToSlash(filepath.Clean(f.Path)) != f.Path {
+		if !safeArchivePath(f.Path, false) {
 			return 0, fmt.Errorf("unsafe proposed path: %q", f.Path)
 		}
 		if f.Status == "added" {
@@ -648,9 +676,10 @@ func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (in
 			return 0, fmt.Errorf("not a proposed edit: %s", f.Path)
 		}
 		if f.Status != "deleted" {
-			p.contents, e = os.ReadFile(f.After)
-			if e != nil {
-				return 0, e
+			var present bool
+			p.contents, present = archive[f.Path]
+			if !present {
+				return 0, fmt.Errorf("proposed file missing from result archive: %s", f.Path)
 			}
 		}
 		plans = append(plans, p)
@@ -706,8 +735,18 @@ func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (in
 
 	applied := 0
 	for _, p := range plans {
+		if p.existed {
+			current, e := readSafeWorkspaceFile(root, p.f.Path)
+			if e != nil || !bytes.Equal(current, p.original) {
+				err = fmt.Errorf("workspace changed during copy: %s", p.f.Path)
+				break
+			}
+		}
 		if p.f.Status == "deleted" {
 			err = os.Remove(p.target)
+		} else if !p.existed {
+			// Hard link creates the destination exclusively; never overwrite a newly appeared file.
+			err = os.Link(p.stage, p.target)
 		} else {
 			err = os.Rename(p.stage, p.target)
 		}

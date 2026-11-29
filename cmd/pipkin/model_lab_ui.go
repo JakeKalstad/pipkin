@@ -10,6 +10,7 @@ import (
 	"html/template"
 
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -234,6 +235,26 @@ type labWebState struct {
 	servedEndpoint            string
 }
 
+func computeReturnURL(base, profile, job string) string {
+	if profile == "" || job == "" {
+		return base
+	}
+	for _, record := range computeRecords("job") {
+		if record.Profile == profile && record.Name == job {
+			u, err := url.Parse(base)
+			if err != nil {
+				return base
+			}
+			q := u.Query()
+			q.Set("profile", profile)
+			q.Set("job", job)
+			u.RawQuery = q.Encode()
+			return u.String()
+		}
+	}
+	return base
+}
+
 func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string, protected func(http.ResponseWriter, *http.Request) bool) {
 	enabled := os.Getenv("PIPKIN_MODEL_LAB_WEB") == "1" && os.Getenv("PIPKIN_WEB_CONTAINER") != "1"
 	if r.Method == "POST" {
@@ -257,10 +278,16 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 			if s.cancel != nil {
 				s.cancel()
 			}
-			http.Redirect(w, r, labReturnURL(r.PostForm.Get("group"), r.PostForm.Get("demo"), r.PostForm.Get("kind"), r.PostForm.Get("entry")), 303)
+			http.Redirect(w, r, computeReturnURL(labReturnURL(r.PostForm.Get("group"), r.PostForm.Get("demo"), r.PostForm.Get("kind"), r.PostForm.Get("entry")), r.PostForm.Get("profile"), r.PostForm.Get("name")), 303)
 			return
 		}
-		if r.PostForm.Get("confirm") != "yes" || s.cancel != nil {
+		preview := r.PostForm.Get("action") == "plan"
+		guided := r.PostForm.Get("guided")
+		if preview && guided != "compute-train" && guided != "compute-container-train" && guided != "compute-serve" {
+			http.Error(w, "preview is only available for compute submissions", 400)
+			return
+		}
+		if (!preview && r.PostForm.Get("confirm") != "yes") || s.cancel != nil {
 			http.Error(w, "confirmation required or job already running", 409)
 			return
 		}
@@ -276,6 +303,13 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 			return
 		}
 
+		if preview {
+			if len(args) == 0 || args[len(args)-1] != "--confirm-submit" {
+				http.Error(w, "invalid preview", 400)
+				return
+			}
+			args = args[:len(args)-1]
+		}
 		dir := filepath.Join(outputDirectory(), "model-lab-logs")
 		if err = os.MkdirAll(dir, 0700); err != nil {
 			http.Error(w, "cannot create log directory", 500)
@@ -378,16 +412,24 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 				s.status = "failed or cancelled: " + err.Error()
 			}
 		}()
-		http.Redirect(w, r, labReturnURL(r.PostForm.Get("group"), r.PostForm.Get("demo"), r.PostForm.Get("kind"), r.PostForm.Get("entry")), 303)
+		http.Redirect(w, r, computeReturnURL(labReturnURL(r.PostForm.Get("group"), r.PostForm.Get("demo"), r.PostForm.Get("kind"), r.PostForm.Get("entry")), r.PostForm.Get("profile"), r.PostForm.Get("name")), 303)
 		return
 	}
 	if r.Method != "GET" {
 		http.Error(w, "GET or POST required", 405)
 		return
 	}
+	group := validLabGroup(r.URL.Query().Get("group"))
 	var health []labHealth
-	if enabled {
-		health = []labHealth{probeLab(r.Context(), false, false, true, true), probeLab(r.Context(), true, false, false, true)}
+	// These checks are only displayed on Overview and Setup; avoid launching
+	// two Python processes on every training-status refresh.
+	if enabled && (group == "" || group == "setup") {
+		health = make([]labHealth, 2)
+		var probes sync.WaitGroup
+		probes.Add(2)
+		go func() { defer probes.Done(); health[0] = probeLab(r.Context(), false, false, true, true) }()
+		go func() { defer probes.Done(); health[1] = probeLab(r.Context(), true, false, false, true) }()
+		probes.Wait()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -420,10 +462,11 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 			registry.Endpoints = append(registry.Endpoints, s.servedEndpoint)
 		}
 	}
-	group := validLabGroup(r.URL.Query().Get("group"))
 	demo := validLabDemo(r.URL.Query().Get("demo"))
 	actions := labGuidedActions(registry, demo)
-	_ = labPage.Execute(w, map[string]any{"Group": group, "Demo": demo, "NewDemo": labNewDemo(), "DemoAvailable": labDemoDir() != "", "Groups": labGroupsFor(actions), "ReturnURL": labReturnURL(group, demo, registry.Selected.Kind, registry.Selected.Name), "Running": s.cancel != nil, "LogPath": s.logPath, "Token": token, "Status": s.status, "Log": logText, "Enabled": enabled, "ServedEndpoint": s.servedEndpoint, "ServedModels": s.servedModels, "Registry": registry, "Health": health, "ComputeJobs": computeRecords("job"), "ComputeProfiles": computeRecords("profile"), "ForwardStatus": s.forwardStatus, "ForwardRunning": s.forwardCancel != nil, "ForwardLog": labTail(s.forwardLog)})
+	jobs := computeRecords("job")
+	selectedJob, hasJob := selectComputeJob(actions, jobs, r.URL.Query().Get("profile"), r.URL.Query().Get("job"))
+	_ = labPage.Execute(w, map[string]any{"Group": group, "Demo": demo, "NewDemo": labNewDemo(), "DemoAvailable": labDemoDir() != "", "Groups": labGroupsFor(actions), "ReturnURL": computeReturnURL(labReturnURL(group, demo, registry.Selected.Kind, registry.Selected.Name), selectedJob.Profile, selectedJob.Name), "Running": s.cancel != nil, "LogPath": s.logPath, "Token": token, "Status": s.status, "Log": logText, "Enabled": enabled, "ServedEndpoint": s.servedEndpoint, "ServedModels": s.servedModels, "Registry": registry, "Health": health, "ComputeJobs": jobs, "SelectedJob": selectedJob, "HasSelectedJob": hasJob, "ComputeProfiles": computeRecords("profile"), "ForwardStatus": s.forwardStatus, "ForwardRunning": s.forwardCancel != nil, "ForwardLog": labTail(s.forwardLog)})
 }
 
 func labTail(path string) string {

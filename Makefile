@@ -78,3 +78,24 @@ helm-check:
 DISTRIBUTED_TEST_PYTHON ?= python3
 test-distributed-runtime:
 	$(DISTRIBUTED_TEST_PYTHON) tests/distributed_runtime.py
+
+.PHONY: dev web check install-local test-browser go-race
+# No sudo, editor installation, Kubernetes or GPU required for ordinary development.
+dev: build
+	./$(APP) .
+
+web: build
+	PIPKIN_MODEL_LAB_WEB=1 LISTEN_URL="$${LISTEN_URL:-http://127.0.0.1:8787}" ./$(APP) --web .
+
+install-local: build
+	mkdir -p "$(HOME)/.local/bin"
+	install -m 755 $(APP) "$(HOME)/.local/bin/$(APP)"
+
+# Offline tests, including compute plans and all supported entry points.
+check: test test-model-lab test-kubernetes quickstart-smoke test-e2e
+
+go-race:
+	go test -race ./...
+
+test-browser: build
+	python3 tests/browser_smoke.py ./$(APP)

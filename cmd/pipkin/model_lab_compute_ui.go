@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -28,8 +29,43 @@ func computeRecords(prefix string) []computeRecord {
 			break
 		}
 	}
+	if prefix == "job" {
+		sort.SliceStable(result, func(i, j int) bool { return result[i].Updated > result[j].Updated })
+	}
 	return result
 }
+
+// A dashboard selection only prefills forms; it never contacts a cluster.
+func selectComputeJob(actions []labAction, records []computeRecord, profile, job string) (computeRecord, bool) {
+	for _, record := range records {
+		if record.Name != job || record.Profile == "" || record.Profile != profile {
+			continue
+		}
+		for i := range actions {
+			if !strings.HasPrefix(actions[i].Name, "compute-") || actions[i].Name == "compute-train" {
+				continue
+			}
+			for j := range actions[i].Fields {
+				f := &actions[i].Fields[j]
+				switch f.Name {
+				case "profile":
+					f.Default = record.Profile
+				case "name":
+					if f.Label == "Existing remote job name" {
+						f.Default = record.Name
+					}
+				case "run":
+					if record.LocalRun != "" {
+						f.Default = record.LocalRun
+					}
+				}
+			}
+		}
+		return record, true
+	}
+	return computeRecord{}, false
+}
+
 func computeActions() []labAction {
 	demo := labDemoDir()
 	stamp := time.Now().UTC().Format("20060102-150405")
@@ -40,7 +76,7 @@ func computeActions() []labAction {
 	}
 	name := lf("name", "Remote job name", "ticket-"+stamp)
 	job := lf("name", "Existing remote job name", "")
-	job.Help = "Use the name shown in Remote jobs. Select its matching profile."
+	job.Help = "Use the name shown in Remote jobs. Select its matching profile. In the dashboard, Manage prefills both fields."
 	run := filepath.Join(labRegistryRoot(), "runs", "container-"+stamp)
 	fields := []labField{lf("demo-dir", "Input directory (schema.json, train.jsonl, holdout.jsonl)", demo), lf("model", "Base model", "Qwen/Qwen2.5-0.5B-Instruct"), lf("epochs", "Epochs", "2"), lf("rank", "LoRA rank", "4"), lf("max-length", "Sequence length", "512"), lf("gpus", "GPUs per node", "1"), opt("parallelism", "Parallelism (ddp or fsdp)", "ddp"), toggle("qlora", "Use 4-bit QLoRA (optional)")}
 	actions := []labAction{
@@ -134,13 +170,15 @@ func computeHelp(name string) [2]string {
 	case "compute-save-profile":
 		return [2]string{"Copy the exact context from kubectl config get-contexts. Use an administrator-approved namespace and compatible images. Saving does not contact the cluster.", "An immutable local profile; choose it explicitly for subsequent operations."}
 	case "compute-train":
-		return [2]string{"Submit a job using one or more GPUs on a single node. Each GPU holds a full copy of the model. This uploads the three files to your chosen cluster or S3 store. Review the profile and confirm. Resources may incur costs.", "A persistent remote job record; use status to monitor."}
+		return [2]string{"Submit a job on one or more GPU nodes. DDP replicates the model; FSDP shards it. Multi-node requires RWX storage and NCCL networking. This uploads the three files to your chosen cluster or S3 store. Review the profile and confirm. Resources may incur costs.", "A persistent remote job record; use status to monitor."}
 	case "compute-contexts":
 		return [2]string{"List contexts from the local kubeconfig, without connecting to the cluster.", "Exact context names for a new profile."}
 	case "compute-forward":
 		return [2]string{"Keep the command running to access the remote service locally. Prompts still travel to the remote cluster. In the web UI use Stop tunnel; in the terminal use a separate shell for inference and Ctrl+C to close the tunnel. Neither stops the deployment.", "A localhost endpoint for existing provider profiles."}
 	case "compute-delete-storage":
 		return [2]string{"Permanently request deletion of the remote PVC. Stop serving, finish training, and retrieve a verified copy first. Underlying storage reclaim policy controls physical deletion.", "PVC deletion requested; S3 copies are retained."}
+	case "compute-clean-rendezvous":
+		return [2]string{"Remove the private rendezvous service after a multi-node job has finished.", "Rendezvous service removed; artifacts retained."}
 	case "compute-clean-inputs":
 		return [2]string{"Delete only the per-run input Secret after training is finished. S3-staged runs have no per-run Secret; their objects are managed separately.", "Input Secret removed."}
 	case "compute-cancel", "compute-stop-serving":
@@ -164,7 +202,7 @@ func computeStage(name string) string {
 		return "Connect a cluster"
 	case "compute-train", "compute-jobs", "compute-status", "compute-logs", "compute-fetch":
 		return "Train and retrieve"
-	case "compute-serve", "compute-forward", "compute-cancel", "compute-stop-serving", "compute-clean-inputs", "compute-delete-storage":
+	case "compute-serve", "compute-forward", "compute-cancel", "compute-stop-serving", "compute-clean-rendezvous", "compute-clean-inputs", "compute-delete-storage":
 		return "Serve and clean up"
 	}
 	return ""

@@ -625,7 +625,13 @@ func workflowSendConfigured(ctx context.Context, root string, files []*Node, pro
 	if e = writeZip(root, files, input); e != nil {
 		return e
 	}
-	job.InputSHA256, _ = shaFile(input)
+	if e = validateZipStrict(input); e != nil {
+		return fmt.Errorf("delivery input: %w", e)
+	}
+	job.InputSHA256, e = shaFile(input)
+	if e != nil {
+		return e
+	}
 	job.Files, e = zipChecksums(input)
 	if e != nil {
 		return e
@@ -662,7 +668,9 @@ func workflowSendConfigured(ctx context.Context, root string, files []*Node, pro
 		job.Unchanged = e == nil && maps.Equal(job.Files, outputFiles)
 	}
 	if e == nil {
-		job.OutputSHA256, _ = shaFile(result)
+		job.OutputSHA256, e = shaFile(result)
+	}
+	if e == nil {
 		job.Status = "completed"
 	} else {
 		job.Status = "failed"
@@ -948,12 +956,18 @@ func validateZipStrict(path string) error {
 	seen := map[string]bool{}
 	var total uint64
 	for _, f := range zr.File {
-		if !safeRel(f.Name) || seen[f.Name] {
+		if !safeArchivePath(f.Name, f.FileInfo().IsDir()) || seen[f.Name] {
 			return fmt.Errorf("unsafe or duplicate ZIP entry %q", f.Name)
 		}
 		seen[f.Name] = true
 		if !f.Mode().IsRegular() && !f.FileInfo().IsDir() {
 			return fmt.Errorf("nonregular archive entry: %s", f.Name)
+		}
+		if f.Mode().IsRegular() && f.UncompressedSize64 > 8<<20 {
+			return fmt.Errorf("file exceeds 8 MiB review limit: %s", f.Name)
+		}
+		if f.UncompressedSize64 > (256<<20)-total {
+			return errors.New("ZIP exceeds 256 MiB uncompressed")
 		}
 		total += f.UncompressedSize64
 		if total > 256<<20 {
@@ -977,6 +991,13 @@ type ReviewResult struct {
 	Files []ReviewFile `json:"files"`
 }
 
+func safeArchivePath(name string, directory bool) bool {
+	if directory {
+		name = strings.TrimSuffix(name, "/")
+	}
+	return safeRel(name) && filepath.ToSlash(filepath.Clean(name)) == name && hiddenPathAllowed(name, true) && !strings.ContainsAny(name, "\x00\r\n\x1b")
+}
+
 func readArchive(path string) (map[string][]byte, error) {
 	z, e := zip.OpenReader(path)
 	if e != nil {
@@ -984,7 +1005,11 @@ func readArchive(path string) (map[string][]byte, error) {
 	}
 	defer z.Close()
 	m := map[string][]byte{}
+	var total int64
 	for _, f := range z.File {
+		if !safeArchivePath(f.Name, f.FileInfo().IsDir()) {
+			return nil, fmt.Errorf("unsafe ZIP path %q", f.Name)
+		}
 		if f.FileInfo().IsDir() {
 			continue
 		}
@@ -1006,7 +1031,22 @@ func readArchive(path string) (map[string][]byte, error) {
 		if e != nil {
 			return nil, e
 		}
+		if len(b) > 8<<20 {
+			return nil, fmt.Errorf("review file too large %q", f.Name)
+		}
+		total += int64(len(b))
+		if total > 256<<20 {
+			return nil, errors.New("ZIP exceeds 256 MiB uncompressed")
+		}
 		m[f.Name] = b
+	}
+	// File/ancestor collisions cannot be materialised safely as a review tree.
+	for name := range m {
+		for parent := filepath.Dir(name); parent != "."; parent = filepath.Dir(parent) {
+			if _, exists := m[parent]; exists {
+				return nil, fmt.Errorf("ZIP file/directory collision: %s", parent)
+			}
+		}
 	}
 	return m, nil
 }
@@ -1050,6 +1090,19 @@ func workflowReview(dir string) (ReviewResult, error) {
 	}
 	if job.Status != "completed" {
 		return out, errors.New("job is not complete")
+	}
+	// Legacy imported jobs may lack hashes; all newly created jobs record them.
+	for file, expected := range map[string]string{"input.zip": job.InputSHA256, "result.zip": job.OutputSHA256} {
+		if expected == "" {
+			continue
+		}
+		actual, err := shaFile(filepath.Join(dir, file))
+		if err != nil {
+			return out, err
+		}
+		if actual != expected {
+			return out, fmt.Errorf("%s integrity check failed; re-import or create a new delivery", file)
+		}
 	}
 	in, e := readArchive(filepath.Join(dir, "input.zip"))
 	if e != nil {

@@ -60,3 +60,27 @@ class ComputeProfiles(unittest.TestCase):
         self.profile()
         with self.assertRaises(ValueError): self.invoke('remove-profile','--name','demo')
         self.invoke('remove-profile','--name','demo','--confirm-delete'); self.assertFalse(k.profile_path('demo').exists())
+
+    def test_profile_cannot_change_cluster_coordinates(self):
+        self.profile()
+        with patch.object(k,'kubectl') as remote:
+            with self.assertRaisesRegex(ValueError,'cannot override context'):
+                self.invoke('--profile','demo','--context','other','doctor')
+            remote.assert_not_called()
+
+    def test_cleanup_blocks_active_training(self):
+        self.profile()
+        running={'metadata':{'labels':k.LABEL},'status':{'active':1}}
+        with patch.object(k,'kubectl',return_value=json.dumps(running)) as remote:
+            with self.assertRaisesRegex(ValueError,'training is still active'):
+                self.invoke('--profile','demo','clean-inputs','--name','example','--confirm-delete')
+            self.assertEqual(remote.call_count,1)
+
+    def test_storage_cleanup_blocks_live_consumer(self):
+        self.profile()
+        terminal={'metadata':{'labels':k.LABEL},'status':{'conditions':[{'type':'Complete','status':'True'}]}}
+        pods={'items':[{'status':{'phase':'Pending'},'spec':{'volumes':[{'persistentVolumeClaim':{'claimName':'pipkin-example'}}]}}]}
+        with patch.object(k,'kubectl',side_effect=[json.dumps(terminal),json.dumps(pods)]) as remote:
+            with self.assertRaisesRegex(ValueError,'live pod consumer'):
+                self.invoke('--profile','demo','delete-storage','--name','example','--confirm-delete')
+            self.assertEqual(remote.call_count,2)

@@ -89,6 +89,18 @@ if mode=='import' and 'torch' in sys.argv[2:] and not result['packages']['torch'
         result['cuda']='available' if torch.cuda.is_available() else 'unavailable'
         result['gpu_count']=torch.cuda.device_count()
         result['nccl']=torch.distributed.is_nccl_available()
+        if result['cuda']=='available' and 'bitsandbytes' in sys.argv[2:] and not result['packages']['bitsandbytes'].startswith('ERROR:'):
+            try:
+                import bitsandbytes as bnb
+                dtype=torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+                x=torch.randn(128,device='cuda',dtype=dtype)
+                q,state=bnb.functional.quantize_4bit(x,quant_type='nf4')
+                y=bnb.functional.dequantize_4bit(q,state)
+                torch.cuda.synchronize()
+                if not torch.isfinite(y).all().item(): raise RuntimeError('nonfinite NF4 result')
+                result['nf4']='passed'
+            except Exception as e:
+                result['packages']['bitsandbytes']='ERROR: CUDA NF4 smoke test failed: '+str(e)[:250]
     except Exception as e:
         result['cuda']='ERROR: '+str(e)[:300]
 print(json.dumps(result))`
@@ -97,8 +109,9 @@ type labHealth struct {
 	Path, Source, Version, Executable, CUDA, Error, Install string
 	Tier                                                    string
 	Isolated                                                bool
-	GPUCount                                                int  `json:"gpu_count"`
-	NCCL                                                    bool `json:"nccl"`
+	NF4                                                     string `json:"nf4,omitempty"`
+	GPUCount                                                int    `json:"gpu_count"`
+	NCCL                                                    bool   `json:"nccl"`
 	Packages                                                map[string]string
 }
 

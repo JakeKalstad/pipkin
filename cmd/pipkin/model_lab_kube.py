@@ -141,8 +141,23 @@ def training(a):
     return ([] if s3 else [secret])+[pvc]+services+[job]
 
 
+def job_terminal(j):
+    return any(c.get('type') in ('Complete','Failed') and c.get('status') == 'True' for c in j.get('status',{}).get('conditions',[]))
+
+
 def job_succeeded(j):
     return any(c.get('type') == 'Complete' and c.get('status') == 'True' for c in j.get('status',{}).get('conditions',[]))
+
+
+def require_stopped_training(a):
+    raw = kubectl(a,'get','job',a.name,'--ignore-not-found=true','-o','json',capture=True)
+    if not raw.strip():
+        return  # absent (e.g. explicitly cancelled)
+    j = json.loads(raw)
+    if j['metadata'].get('labels', {}).get('app.kubernetes.io/managed-by') != LABEL['app.kubernetes.io/managed-by']:
+        raise ValueError('refusing cleanup while an unmanaged Job exists')
+    if not job_terminal(j):
+        raise ValueError('training is still active; wait for completion or cancel it first')
 
 
 def serving(a):
@@ -250,7 +265,7 @@ def fetch_s3(a):
 
 
 def diagnostics(a):
-    checks=[('get','jobs'),('create','jobs'),('create','persistentvolumeclaims'),('create','secrets'),('create','deployments'),('create','services'),('create','pods'),('create','pods/exec'),('create','pods/portforward'),('get','pods/log')]
+    checks=[(verb,resource) for resource in ('jobs','persistentvolumeclaims','secrets','deployments','services','pods') for verb in ('get','create','delete')] + [('list','pods'),('list','jobs'),('create','pods/exec'),('create','pods/portforward'),('get','pods/log')]
     results={}
     for verb, resource in checks:
         try: results[verb+' '+resource]=kubectl(a,'auth','can-i',verb,resource,capture=True).strip()=='yes'
@@ -316,7 +331,10 @@ def main():
     t.add_argument('--nodes',type=gpu_count,default=1)
     for parser in (t,cp): parser.add_argument('--parallelism',choices=['ddp','fsdp'],default='ddp')
     a=p.parse_args()
-    if a.action=='contexts': subprocess.run(['kubectl','config','get-contexts'],check=True); return
+    if a.action=='contexts':
+        cmd=['kubectl']
+        if a.kubeconfig: cmd += ['--kubeconfig',a.kubeconfig]
+        subprocess.run([*cmd,'config','get-contexts'],check=True); return
     if a.action=='container-train': container_train(a); return
     if a.action=='remove-profile':
         if not a.confirm_delete: raise ValueError('add --confirm-delete to remove only the local profile')
@@ -337,6 +355,11 @@ def main():
         pattern='profile-*.json' if a.action=='profiles' else 'job-*.json'
         print(json.dumps([json.loads(x.read_text()) for x in sorted(compute_root().glob(pattern))],indent=2)); return
     profile=json.loads(profile_path(a.profile).read_text()) if a.profile else {}
+    if profile:
+        for field in ('context', 'namespace', 'kubeconfig'):
+            explicit = getattr(a, field, None)
+            if explicit and explicit != profile.get(field):
+                raise ValueError('cannot override '+field+' on a saved profile; create a separate profile')
     a.kubeconfig=a.kubeconfig or profile.get('kubeconfig')
     a.context=a.context or profile.get('context') or os.getenv('PIPKIN_KUBE_CONTEXT')
     a.namespace=a.namespace or profile.get('namespace') or os.getenv('PIPKIN_KUBE_NAMESPACE')
@@ -407,15 +430,21 @@ def main():
     elif a.action=='clean-rendezvous':
         if not a.confirm_delete: raise ValueError('add --confirm-delete')
         j=owned(a,'job',n)
-        if not any(c.get('type') in ('Complete','Failed') and c.get('status')=='True' for c in j.get('status',{}).get('conditions',[])): raise ValueError('job must be terminal')
+        if not job_terminal(j): raise ValueError('job must be terminal')
         owned(a,'service',n+'-rdzv'); kubectl(a,'delete','service',n+'-rdzv')
     elif a.action=='clean-inputs':
         if not a.confirm_delete: raise ValueError('add --confirm-delete')
+        require_stopped_training(a)
         owned(a,'secret',n); kubectl(a,'delete','secret',n)
     elif a.action=='delete-storage':
         if not a.confirm_delete: raise ValueError('add --confirm-delete to permanently delete remote artifacts')
+        require_stopped_training(a)
+        # Check actual live consumers, not stale local dashboard records.
+        pods = json.loads(kubectl(a,'get','pods','-o','json',capture=True))
+        for pod in pods.get('items', []):
+            if pod.get('status',{}).get('phase') not in ('Succeeded','Failed') and any(v.get('persistentVolumeClaim',{}).get('claimName') == n for v in pod.get('spec',{}).get('volumes',[])):
+                raise ValueError('PVC still has a live pod consumer; stop serving or cancel the workload first')
         owned(a,'pvc',n)
-        # A bound/mounted PVC is protected by Kubernetes until consumers stop.
         kubectl(a,'delete','pvc',n,'--wait=false')
     elif a.action=='forward': owned(a,'service',n+'-serve'); kubectl(a,'port-forward','--address','127.0.0.1','svc/'+n+'-serve',f'{a.port}:8000')
     elif a.action=='stop-serving':

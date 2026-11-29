@@ -255,6 +255,12 @@ def train(args, check, rows):
         kwargs.pop('device_map')  # FSDP owns placement and sharding, not the loader.
         kwargs['torch_dtype'] = torch.float32  # uniform frozen/trainable parameter dtype; Trainer supplies mixed precision.
     model = AutoModelForCausalLM.from_pretrained(args.model, **kwargs)
+    if distributed:
+        revisions = [None] * world_size
+        resolved_revision = getattr(model.config, '_commit_hash', None) or args.revision
+        torch.distributed.all_gather_object(revisions, resolved_revision)
+        if len(set(revisions)) != 1:
+            raise ValueError('workers loaded different base model revisions; pin an immutable commit')
     fsdp_options = {}
     if fsdp:
         classes = getattr(model, '_no_split_modules', None)

@@ -56,7 +56,7 @@ func recentArtifacts(root string) (archives, jobs []recentArtifact) {
 				continue
 			}
 			var job WorkflowJob
-			if json.Unmarshal(body, &job) != nil {
+			if json.Unmarshal(body, &job) != nil || filepath.Clean(job.Root) != filepath.Clean(root) {
 				continue
 			}
 			when, _ := time.Parse(time.RFC3339, job.Created)
@@ -106,7 +106,7 @@ func (a *App) sidePanel(width int) ([]string, map[int]string) {
 	links := make(map[int]string)
 	spinner := loadingSymbol(a.spinnerFrame)
 	lines := []string{
-		`  PIPKIN / CODE COURIER`,
+		`  PIPKIN / AI WORKSPACE`,
 		``,
 		"       _         _",
 		"      ( `-.___.-' )",

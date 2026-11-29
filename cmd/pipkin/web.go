@@ -287,6 +287,24 @@ func webHandlerForRoot(root string) http.Handler {
 		usage workflowEvent
 	}
 	var live sync.Map // key is the absolute delivery directory
+	// Serialize review snapshots and decision changes within this server.
+	var reviewMu sync.Mutex
+	scopedJob := func(rel string) (string, error) {
+		dir, err := webJobDir(rel)
+		if err != nil {
+			return "", err
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "job.json"))
+		if err != nil {
+			return "", err
+		}
+		var job WorkflowJob
+		if json.Unmarshal(b, &job) != nil || filepath.Clean(job.Root) != root {
+			return "", errors.New("job does not belong to this workspace")
+		}
+		return dir, nil
+	}
+
 	reviewLink := func(rel, mode string) string {
 		return "/review?job=" + url.QueryEscape(rel) + "&mode=" + url.QueryEscape(mode)
 	}
@@ -813,12 +831,14 @@ func webHandlerForRoot(root string) http.Handler {
 		}
 	})
 	mux.HandleFunc("/review", func(w http.ResponseWriter, r *http.Request) {
+		reviewMu.Lock()
+		defer reviewMu.Unlock()
 		if r.Method != "GET" {
 			http.Error(w, "GET required", 405)
 			return
 		}
 		rel := r.URL.Query().Get("job")
-		dir, err := webJobDir(rel)
+		dir, err := scopedJob(rel)
 		if err != nil {
 			http.Error(w, err.Error(), 400)
 			return
@@ -884,11 +904,13 @@ func webHandlerForRoot(root string) http.Handler {
 		render(w, page)
 	})
 	mux.HandleFunc("/decision", func(w http.ResponseWriter, r *http.Request) {
+		reviewMu.Lock()
+		defer reviewMu.Unlock()
 		if !protected(w, r) {
 			return
 		}
 		rel := r.PostForm.Get("job")
-		dir, err := webJobDir(rel)
+		dir, err := scopedJob(rel)
 		if err != nil {
 			http.Error(w, err.Error(), 400)
 			return
@@ -951,11 +973,13 @@ func webHandlerForRoot(root string) http.Handler {
 		http.Redirect(w, r, destination, http.StatusSeeOther)
 	})
 	mux.HandleFunc("/copy", func(w http.ResponseWriter, r *http.Request) {
+		reviewMu.Lock()
+		defer reviewMu.Unlock()
 		if !protected(w, r) {
 			return
 		}
 		rel := r.PostForm.Get("job")
-		dir, err := webJobDir(rel)
+		dir, err := scopedJob(rel)
 		if err != nil {
 			http.Error(w, err.Error(), 400)
 			return

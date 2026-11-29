@@ -16,6 +16,17 @@ Enable **Model Lab**, turn recurring tasks into reusable output contracts and re
 
 [**Quickstart**](QUICKSTART.md) · [Model Lab guide](docs/model-lab.md) · [Ticket triage demo](examples/model-lab/ticket-demo/README.md) · [Kubernetes guide](docs/kubernetes.md) · [Distributed training](docs/distributed-training.md) · [Releases](https://github.com/JakeKalstad/pipkin/releases)
 
+## Develop locally
+
+```sh
+make dev            # build and open the terminal workspace
+make web            # build and open the trusted loopback web server
+make install-local  # install only the binary into ~/.local/bin
+make check          # offline regression suites (Python test dependencies required)
+```
+
+Use **Preview plan** in Model Lab before submitting optional compute workloads. Use **Manage** beside a saved remote job to prefill its profile and job name. See the [correctness and experience audit](docs/audit.md) for verification and remaining limits.
+
 ## What Pipkin provides
 
 | Area | Capabilities |

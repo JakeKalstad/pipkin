@@ -131,6 +131,8 @@ Use a fresh run path on retries. This Dockerfile is supplied but has not been bu
 
 ## Guided optional compute (web and terminal)
 
+In the web interface, **Preview plan** shows the planned training or serving operation without submission. **Manage** on a saved job opens its status form with the recorded profile and name. Input cleanup refuses active training, and storage cleanup checks live pod consumers.
+
 Open **Model Lab → Optional compute** (terminal shortcut `M`), then select Local container, Connect a cluster, Train and retrieve, or Serve and clean up. Native Model Lab training remains unchanged. Local container training uses the bundled demo directory by default and a persistent local Hugging Face cache. Build the image first with `make training-image`. This operation requires Docker and GPU support, not Kubernetes or host training dependencies.
 
 ```bash
