@@ -18,6 +18,11 @@ Pipkin is an open-source workspace tool for focused AI tasks. Choose the files a
 
 - **Teach your local models.** Use hosted or local teachers to generate examples, learn from explicitly approved deliveries, train LoRA/QLoRA adapters, and enforce JSON schemas or grammars at inference time.
 
+I built Pipkin after a few tools I’d written turned into a Rube Goldberg machine. I wanted the same workflow in a terminal, browser, and VSCodium. **Parcel** is the otter who carries the ZIP.
+
+Yes, this does involve reading a diff. We appreciate your patience with this legacy workflow. In recognition of this inconvenience, we’ve provided a TUI and an animal mascot.
+
+
 ![Pipkin landing screen](images/landing.png)
 
 ## Choose a workflow
@@ -763,6 +768,9 @@ Start with `pipkin --web` and the loopback `LISTEN_URL` shown above. These endpo
 The web endpoints use a `job` value of the form `PROJECT/JOB-ID`. Use the value from the delivery’s review link.
 
 ## MCP
+
+See? We don’t hate agentic development. We just like reading the code sometimes.
+
 Configure your MCP client to launch the local stdio server. Use the full path to the Pipkin executable if your client has a different `PATH`.
 
 - **Command** `pipkin`

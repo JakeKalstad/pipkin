@@ -70,7 +70,7 @@ func TestModelLabGuided(t *testing.T) {
 	t.Setenv("PIPKIN_MODEL_LAB_WEB", "1")
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/model-lab", nil))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Dependency health") || !strings.Contains(w.Body.String(), "Check Python dependencies and CUDA") || !strings.Contains(w.Body.String(), "Train adapter") || !strings.Contains(w.Body.String(), "Benchmark and promote automatically") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Dependency health") || !strings.Contains(w.Body.String(), "Start here") || strings.Contains(w.Body.String(), `name="guided" value="train"`) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	w = httptest.NewRecorder()

@@ -19,7 +19,8 @@ type labRegistryView struct {
 	Schemas, Models, Runs, Names, Data []string
 	Detail, Error, SchemaDraft         string
 	Selected                           labRegistryEntry
-	Endpoints                          []string
+	Endpoints, ServedModels            []string
+	ServedEndpoint                     string
 }
 
 func labRegistryRoot() string {
@@ -58,6 +59,11 @@ func labReadJSON(path string, limit int64, dest any) error {
 }
 func labRegistrySnapshot(kind, name string) labRegistryView {
 	v := labRegistryView{Root: labRegistryRoot(), Schemas: []string{"examples/model-lab/schema.json", "examples/model-lab/pipkin-edits.schema.json", "examples/model-lab/text-choice.schema.json", "examples/model-lab/text-grammar.schema.json"}, Models: []string{"Qwen/Qwen3-0.6B", "active"}, Data: []string{"examples/model-lab/examples.jsonl"}}
+	if dir := labDemoDir(); dir != "" {
+		v.Schemas = append(v.Schemas, filepath.Join(dir, "schema.json"))
+		v.Data = append(v.Data, filepath.Join(dir, "train.jsonl"), filepath.Join(dir, "holdout.jsonl"))
+		v.Models = append(v.Models, "Qwen/Qwen2.5-0.5B-Instruct")
+	}
 	v.Endpoints = []string{"http://127.0.0.1:8000/v1"}
 	cfg := loadConfig()
 	if cfg.BaseURL != "" && cfg.Provider != "anthropic" {
@@ -200,6 +206,14 @@ func labActionsFor(v labRegistryView) []labAction {
 			case "data":
 				if a.Name == "evaluate" {
 					value = e.Data
+				}
+			case "contract":
+				if e.Kind == "active" && a.Name == "active" {
+					value = e.Name
+				}
+			case "run":
+				if a.Name == "register" {
+					value = e.Run
 				}
 			case "name":
 				if (e.Kind == "datasets" && a.Name == "dataset-export") || (e.Kind == "models" && (a.Name == "serve-command" || a.Name == "benchmark-promote" || a.Name == "promote")) {

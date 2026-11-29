@@ -462,7 +462,7 @@ def add_commands(sub):
     p=sub.add_parser('merge'); p.add_argument('--schema',required=True); p.add_argument('--data',action='append',required=True); p.add_argument('--output',required=True)
     p=sub.add_parser('review'); p.add_argument('--schema',required=True); p.add_argument('--data',required=True); p.add_argument('--decisions',required=True); p.add_argument('--output',required=True)
     p=sub.add_parser('dataset-export'); p.add_argument('--name',required=True); p.add_argument('--output',required=True)
-    p=sub.add_parser('infer'); p.add_argument('--schema',required=True); p.add_argument('--model',default='active'); p.add_argument('--prompt-file',required=True); p.add_argument('--base-url',default='http://127.0.0.1:8000/v1'); p.add_argument('--api-key-env'); p.add_argument('--mode',choices=['off','json_schema','guided_json','structured'],default='structured'); p.add_argument('--max-tokens',type=int,default=2048); p.add_argument('--timeout',type=float,default=120); p.add_argument('--confirm-send',action='store_true')
+    p=sub.add_parser('infer'); p.add_argument('--schema',required=True); p.add_argument('--model',default='active'); prompt=p.add_mutually_exclusive_group(required=True); prompt.add_argument('--prompt-file'); prompt.add_argument('--prompt'); p.add_argument('--base-url',default='http://127.0.0.1:8000/v1'); p.add_argument('--api-key-env'); p.add_argument('--mode',choices=['off','json_schema','guided_json','structured'],default='structured'); p.add_argument('--max-tokens',type=int,default=2048); p.add_argument('--timeout',type=float,default=120); p.add_argument('--confirm-send',action='store_true')
     p=sub.add_parser('register'); p.add_argument('--name',required=True); p.add_argument('--run',required=True)
     sub.add_parser('list')
     p=sub.add_parser('serve-command'); p.add_argument('--name',required=True); p.add_argument('--port',type=int,default=8000); p.add_argument('--max-model-len',type=int)
@@ -489,7 +489,7 @@ def infer(a):
     if model=='active':
         entry=parse_json(named('active',canonical_digest(check.schema)).read_text())
         registered(entry['model']); model=entry['model']
-    prompt=Path(a.prompt_file).read_text()
+    prompt=a.prompt if getattr(a,'prompt',None) is not None else Path(a.prompt_file).read_text()
     if not prompt.strip(): raise ValueError('empty prompt')
     body={'model':model,'messages':messages({'system':'','prompt':prompt},check.schema),'temperature':0,'max_tokens':a.max_tokens}
     constrain(body,check.schema,a.mode)

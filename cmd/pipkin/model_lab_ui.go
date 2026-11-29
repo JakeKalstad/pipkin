@@ -1,13 +1,14 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
+
 	"net/http"
 	"os"
 	"os/exec"
@@ -136,6 +137,9 @@ func labArgs(raw string) ([]string, error) {
 type labField struct {
 	Name, Label, Default string
 	Optional, Flag       bool
+	Help                 string
+	Choices              []labChoice
+	Advanced             bool
 }
 type labAction struct {
 	Name, Title string
@@ -160,14 +164,16 @@ var labActions = []labAction{
 	{"dataset", "Register reviewed dataset", []labField{lf("name", "Dataset name", ""), lf("schema", "Schema file", ""), lf("data", "Reviewed JSONL", ""), toggle("reviewed", "I reviewed the examples")}},
 	{"dataset-export", "Export registered dataset", []labField{lf("name", "Dataset name", ""), lf("output", "New output directory", "")}},
 	{"validate", "Validate dataset", []labField{lf("schema", "Schema file", ""), lf("data", "Dataset JSONL", "")}},
-	{"train", "Train adapter", []labField{lf("model", "Base model ID or local path", "Qwen/Qwen3-0.6B"), lf("schema", "Schema file", ""), lf("data", "Reviewed dataset JSONL", ""), lf("output", "New training run directory", ""), lf("revision", "Base revision", "main"), lf("epochs", "Epochs", "3"), lf("rank", "LoRA rank", "8"), lf("max-length", "Maximum sequence length", "1024"), lf("holdout", "Holdout fraction", "0.2"), opt("holdout-data", "Independent holdout JSONL (optional)", ""), lf("accumulation", "Gradient accumulation", "8")}},
+	{"train", "Train adapter", []labField{lf("model", "Base model ID or local path", "Qwen/Qwen2.5-0.5B-Instruct"), lf("schema", "Schema file", ""), lf("data", "Reviewed dataset JSONL", ""), lf("output", "New training run directory", ""), lf("revision", "Base revision", "main"), lf("epochs", "Epochs", "2"), lf("rank", "LoRA rank", "4"), lf("max-length", "Maximum sequence length", "512"), lf("holdout", "Holdout fraction", "0.2"), opt("holdout-data", "Independent holdout JSONL (optional)", ""), lf("accumulation", "Gradient accumulation", "1"), toggle("full-precision", "Use unquantized LoRA (more memory)")}},
 	{"evaluate", "Evaluate served model", []labField{lf("model", "Model ID", ""), lf("schema", "Schema file", ""), lf("data", "Holdout JSONL", ""), lf("base-url", "OpenAI-compatible endpoint", "http://127.0.0.1:8000/v1"), lf("mode", "Constraint mode", "off"), lf("report", "New report JSON file", ""), opt("api-key-env", "API key environment variable name", ""), lf("max-tokens", "Maximum generated tokens", "1024"), toggle("confirm-send", "Authorize sending examples to a non-loopback endpoint")}},
 	{"register", "Register trained adapter", []labField{lf("name", "Adapter name", ""), lf("run", "Training run directory", "")}},
-	{"serve-command", "Build vLLM serve command", []labField{lf("name", "Adapter name", ""), lf("port", "Port", "8000"), opt("max-model-len", "Serving context length (optional)", "")}},
+	{"serve-command", "Build vLLM serve command", []labField{lf("name", "Adapter name", ""), lf("port", "Port", "8000"), opt("max-model-len", "Serving context length (optional)", "2048")}},
 	{"benchmark-promote", "Benchmark and promote automatically", []labField{lf("name", "Adapter name", ""), lf("output", "New benchmark report directory", ""), lf("base-url", "Endpoint serving base and adapter", "http://127.0.0.1:8000/v1"), opt("api-key-env", "API key environment variable name", ""), lf("mode", "Constraint mode", "off"), lf("min-examples", "Minimum holdout examples", "30"), lf("min-schema", "Minimum contract compliance", "1"), lf("min-exact", "Minimum exact match", "0.9"), toggle("confirm-send", "Authorize sending holdout to non-loopback endpoint")}},
 	{"promote", "Promote evaluated adapter", []labField{lf("name", "Adapter name", ""), lf("baseline", "Baseline report", ""), lf("candidate", "Candidate report", ""), lf("min-examples", "Minimum holdout examples", "30"), lf("min-schema", "Minimum contract compliance", "1"), lf("min-exact", "Minimum exact match", "0.9")}},
-	{"infer", "Use a contract", []labField{lf("schema", "Schema file", ""), lf("model", "Model ID or active", "active"), lf("prompt-file", "Prompt text file", ""), lf("base-url", "OpenAI-compatible endpoint", "http://127.0.0.1:8000/v1"), lf("mode", "Constraint mode", "structured"), opt("api-key-env", "API key environment variable name", ""), toggle("confirm-send", "Authorize sending the prompt")}},
+	{"infer", "Use a contract", []labField{lf("schema", "Schema file", ""), lf("model", "Model ID or active", ""), opt("prompt-file", "Prompt text file", ""), opt("prompt", "Prompt text", ""), lf("base-url", "OpenAI-compatible endpoint", "http://127.0.0.1:8000/v1"), lf("mode", "Constraint mode", "structured"), opt("api-key-env", "API key environment variable name", ""), toggle("confirm-send", "Authorize sending the prompt")}},
 	{"export-reviewed", "Export approved Pipkin delivery", []labField{lf("job", "Completed delivery directory", ""), lf("output", "New JSONL file", ""), toggle("confirm-export", "Authorize copying archived project text into training data")}},
+	{"merge", "Merge reviewed datasets", []labField{lf("schema", "Schema file", ""), lf("data", "First reviewed JSONL", ""), lf("data-second", "Second reviewed JSONL", ""), lf("output", "New merged JSONL", "")}},
+	{"active", "Inspect active selection", []labField{lf("contract", "Contract SHA-256", "")}},
 }
 
 func guidedLabArgs(action string, values func(string) string) ([]string, error) {
@@ -183,6 +189,9 @@ func guidedLabArgs(action string, values func(string) string) ([]string, error) 
 			continue
 		}
 		args := []string{action}
+		if action == "infer" && (strings.TrimSpace(values("prompt")) == "") == (strings.TrimSpace(values("prompt-file")) == "") {
+			return nil, errors.New("enter either prompt text or a prompt file, not both")
+		}
 		for _, f := range a.Fields {
 			v := strings.TrimSpace(values(f.Name))
 			if f.Flag {
@@ -197,66 +206,20 @@ func guidedLabArgs(action string, values func(string) string) ([]string, error) 
 				}
 				return nil, fmt.Errorf("%s required", f.Label)
 			}
-			args = append(args, "--"+f.Name, v)
+			name := f.Name
+			if name == "data-second" {
+				name = "data"
+			}
+			args = append(args, "--"+name, v)
 		}
 		return args, nil
 	}
 	return nil, errors.New("unknown Model Lab action")
 }
-func (a *App) modelLabTUI(reader *bufio.Reader, restore func()) {
-	restore()
-	defer func() { _, _ = stty("raw", "-echo"); fmt.Print("\x1b[?25l") }()
-	for {
-		fmt.Print("\nPIPKIN / MODEL LAB\n")
-		for i, action := range labActions {
-			fmt.Printf("%2d  %s\n", i+1, action.Title)
-		}
-		fmt.Print("Choose a number (or JSON argument array for advanced use; blank returns): ")
-		line, err := reader.ReadString('\n')
-		if err != nil || strings.TrimSpace(line) == "" {
-			return
-		}
-		var args []string
-		if strings.HasPrefix(strings.TrimSpace(line), "[") {
-			args, err = labArgs(line)
-		} else {
-			var n int
-			_, err = fmt.Sscanf(line, "%d", &n)
-			if err == nil && n >= 1 && n <= len(labActions) {
-				action := labActions[n-1]
-				values := map[string]string{}
-				for _, f := range action.Fields {
-					fmt.Printf("%s [%s]: ", f.Label, f.Default)
-					if f.Flag {
-						fmt.Print("(type yes) ")
-					}
-					v, e := reader.ReadString('\n')
-					if e != nil {
-						return
-					}
-					v = strings.TrimSpace(v)
-					if v == "" {
-						v = f.Default
-					}
-					values[f.Name] = v
-				}
-				args, err = guidedLabArgs(action.Name, func(k string) string { return values[k] })
-			} else {
-				err = errors.New("invalid menu selection")
-			}
-		}
-		if err == nil {
-			err = runModelLab(args)
-		}
-		if err != nil {
-			fmt.Println("Model Lab:", err)
-		}
-	}
-}
 
-var labPage = template.Must(template.New("lab").Parse(`<!doctype html><html><head><meta charset="utf-8"><title>Pipkin Model Lab</title><style>body{font:16px system-ui;max-width:980px;margin:2rem auto;padding:0 1rem;background:#15191f;color:#eee}a{color:#9bd}textarea,pre,input:not([type=checkbox]){width:100%;box-sizing:border-box;background:#202732;color:#eee;padding:.6rem;border:1px solid #566273;white-space:pre-wrap;overflow-wrap:anywhere}button{padding:.6rem;margin:.5rem 0}code{color:#bde}details{border:1px solid #394352;padding:.75rem;margin:.5rem 0;border-radius:5px}summary{cursor:pointer;font-weight:600}label{display:block;margin:.6rem 0}small{color:#b6c2d1}</style></head><body><a href="/">Pipkin</a><h1>Model Lab</h1><p>Contract → dataset → training → evaluation → promotion → inference</p><p>State: {{.Status}} · <a href="/model-lab">Refresh</a></p>{{if .Enabled}}{{$token:=.Token}}<h2>Dependency health</h2><p>Core checks imports; training checks installed package metadata only on this page. Run doctor below for actual training imports and CUDA availability.</p>{{range .Health}}<details open><summary>{{.Tier}} — {{if .Ready}}Package checks passed{{else}}Needs attention{{end}}</summary><p>Interpreter: <code>{{.Path}}</code> · {{.Source}} · Python {{.Version}} · virtual environment: {{.Isolated}}</p>{{if .Error}}<p>{{.Error}}</p>{{end}}<ul>{{range $name,$version := .Packages}}<li>{{$name}}: {{$version}}</li>{{end}}</ul><p>Setup: <code>{{.Install}}</code></p></details>{{end}}<h2>Registry</h2><p><code>{{.Registry.Root}}</code> · Entries are immutable versions. Register a new name to revise a contract or adapter. Registry entries are local metadata, not proof of live deployment or integrity.</p>{{if .Registry.Error}}<p>{{.Registry.Error}}</p>{{end}}{{if .Registry.Entries}}<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;text-align:left"><thead><tr><th>Kind</th><th>Name / ID</th><th>Details</th></tr></thead><tbody>{{range .Registry.Entries}}<tr><td>{{.Kind}}</td><td><a href="/model-lab?kind={{.Kind}}&name={{.Name}}">{{.Name}}</a></td><td>{{.Description}}</td></tr>{{end}}</tbody></table></div>{{else}}<p>No registered entries yet. Create a contract below or use a bundled schema.</p>{{end}}{{if .Registry.Detail}}<details open><summary>{{.Registry.Selected.Kind}} / {{.Registry.Selected.Name}} — details</summary><p><code>{{.Registry.Selected.Path}}</code></p><p>Dataset previews show the first five examples. Applicable workflow fields below are prefilled from this selection.</p><pre>{{.Registry.Detail}}</pre></details>{{end}}
-{{if .ServedEndpoint}}<p>Last discovered endpoint: <code>{{.ServedEndpoint}}</code></p><ul>{{range .ServedModels}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}<datalist id="lab-endpoint">{{range .Registry.Endpoints}}<option value="{{.}}"></option>{{end}}</datalist><datalist id="lab-schema">{{range .Registry.Schemas}}<option value="{{.}}"></option>{{end}}</datalist><datalist id="lab-model">{{range .Registry.Models}}<option value="{{.}}"></option>{{end}}</datalist><datalist id="lab-name">{{range .Registry.Names}}<option value="{{.}}"></option>{{end}}</datalist><datalist id="lab-run">{{range .Registry.Runs}}<option value="{{.}}"></option>{{end}}</datalist><datalist id="lab-data">{{range .Registry.Data}}<option value="{{.}}"></option>{{end}}</datalist>
-<details{{if .Registry.SchemaDraft}} open{{end}}><summary>{{if .Registry.SchemaDraft}}Create a new version of this schema{{else}}Create a schema in the browser{{end}}</summary><form method="post"><input type="hidden" name="csrf" value="{{$token}}"><input type="hidden" name="guided" value="contract-inline"><label>New contract name<input name="name" required placeholder="tickets-v2"></label><label>JSON Schema<textarea name="schema-json" rows="8" required placeholder='{"type":"object"}'>{{.Registry.SchemaDraft}}</textarea></label><label><input type="checkbox" name="confirm" value="yes" required> Register this new immutable version locally.</label><button name="action" value="run">Create contract</button></form></details><h2>Workflow actions</h2>{{range .Actions}}<details><summary>{{.Title}}</summary><form method="post"><input type="hidden" name="csrf" value="{{$token}}"><input type="hidden" name="guided" value="{{.Name}}">{{range .Fields}}<label>{{if .Flag}}<input type="checkbox" name="{{.Name}}" value="yes"> {{.Label}}{{else}}{{.Label}}<input name="{{.Name}}" value="{{.Default}}" {{if eq .Name "schema"}}list="lab-schema"{{else if eq .Name "model"}}list="lab-model"{{else if eq .Name "name"}}list="lab-name"{{else if eq .Name "run"}}list="lab-run"{{else if eq .Name "data"}}list="lab-data"{{else if eq .Name "base-url"}}list="lab-endpoint"{{end}} {{if not .Optional}}required{{end}}>{{end}}</label>{{end}}<label><input type="checkbox" name="confirm" value="yes" required> Authorize this local operation and the specified files/endpoints.</label><button name="action" value="run">Run {{.Name}}</button></form></details>{{end}}<details><summary>Advanced CLI arguments</summary><form method="post"><input type="hidden" name="csrf" value="{{.Token}}"><label>JSON array of arguments (no shell)<textarea name="args" rows="5">["list"]</textarea></label><label><input type="checkbox" name="confirm" value="yes" required> Authorize this local operation.</label><button name="action" value="run">Run</button></form></details><form method="post"><input type="hidden" name="csrf" value="{{.Token}}"><button name="action" value="cancel">Cancel running command</button></form>{{else}}<p>Execution disabled. Start the loopback server with PIPKIN_MODEL_LAB_WEB=1 to enable.</p>{{end}}<h2>Job output</h2><small>Local logs are retained under Pipkin outputs/model-lab-logs. Review them before sharing.</small><pre>{{.Log}}</pre></body></html>`))
+//go:embed model_lab.html
+var labPageSource string
+var labPage = template.Must(template.New("lab").Parse(labPageSource))
 
 type labWebState struct {
 	mu              sync.Mutex
@@ -282,7 +245,7 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 			if s.cancel != nil {
 				s.cancel()
 			}
-			http.Redirect(w, r, "/model-lab", 303)
+			http.Redirect(w, r, labReturnURL(r.PostForm.Get("group"), r.PostForm.Get("demo"), r.PostForm.Get("kind"), r.PostForm.Get("entry")), 303)
 			return
 		}
 		if r.PostForm.Get("confirm") != "yes" || s.cancel != nil {
@@ -372,7 +335,7 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 				s.status = "failed or cancelled: " + err.Error()
 			}
 		}()
-		http.Redirect(w, r, "/model-lab", 303)
+		http.Redirect(w, r, labReturnURL(r.PostForm.Get("group"), r.PostForm.Get("demo"), r.PostForm.Get("kind"), r.PostForm.Get("entry")), 303)
 		return
 	}
 	if r.Method != "GET" {
@@ -408,6 +371,14 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 	if enabled {
 		registry = labRegistrySnapshot(r.URL.Query().Get("kind"), r.URL.Query().Get("name"))
 		registry.Models = append(registry.Models, s.servedModels...)
+		registry.ServedModels = s.servedModels
+		registry.ServedEndpoint = s.servedEndpoint
+		if s.servedEndpoint != "" {
+			registry.Endpoints = append(registry.Endpoints, s.servedEndpoint)
+		}
 	}
-	_ = labPage.Execute(w, map[string]any{"Token": token, "Status": s.status, "Log": logText, "Enabled": enabled, "Actions": labActionsFor(registry), "ServedEndpoint": s.servedEndpoint, "ServedModels": s.servedModels, "Registry": registry, "Health": health})
+	group := validLabGroup(r.URL.Query().Get("group"))
+	demo := validLabDemo(r.URL.Query().Get("demo"))
+	actions := labGuidedActions(registry, demo)
+	_ = labPage.Execute(w, map[string]any{"Group": group, "Demo": demo, "NewDemo": labNewDemo(), "DemoAvailable": labDemoDir() != "", "Groups": labGroupsFor(actions), "ReturnURL": labReturnURL(group, demo, registry.Selected.Kind, registry.Selected.Name), "Running": s.cancel != nil, "LogPath": s.logPath, "Token": token, "Status": s.status, "Log": logText, "Enabled": enabled, "ServedEndpoint": s.servedEndpoint, "ServedModels": s.servedModels, "Registry": registry, "Health": health})
 }
