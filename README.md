@@ -18,7 +18,10 @@ Pipkin is an open-source workspace tool for focused AI tasks. Choose the files a
 
 - **Teach your local models.** Use hosted or local teachers to generate examples, learn from explicitly approved deliveries, train LoRA/QLoRA adapters, and enforce JSON schemas or grammars at inference time.
 
-I built Pipkin after a few tools I’d written turned into a Rube Goldberg machine. I wanted the same workflow in a terminal, browser, and VSCodium.  
+I built Pipkin after a few tools I’d written turned into a Rube Goldberg machine. I wanted the same workflow in a terminal, browser, and VSCodium. **Parcel** is the otter who carries the ZIP.
+
+Yes, this does involve reading a diff. We appreciate your patience with this legacy workflow. In recognition of this inconvenience, we’ve provided a TUI and an animal mascot.
+
 
 ![Pipkin landing screen](images/landing.png)
 
@@ -766,6 +769,8 @@ The web endpoints use a `job` value of the form `PROJECT/JOB-ID`. Use the value 
 
 ## MCP
 
+See? We don’t hate agentic development. We just like reading the code sometimes.
+
 Configure your MCP client to launch the local stdio server. Use the full path to the Pipkin executable if your client has a different `PATH`.
 
 - **Command** `pipkin`
@@ -983,3 +988,11 @@ Decisions are stored under each delivery as `decisions.json` and survive closing
 ## Licence
 
 This source code is licensed under the Mozilla Public License 2.0. See [LICENSE](LICENSE).
+
+## Optional Kubernetes compute
+
+Pipkin remains local-first. Native training and inference do not need Kubernetes. For an existing NVIDIA GPU-enabled workload cluster, the optional Model Lab compute section (web, TUI and `pipkin model-lab kube` CLI) supports saved cluster profiles, diagnostics, GPU Jobs (one GPU by default, optional DDP and experimental multi-node/FSDP), persistent local job records, optional S3/MinIO transport, artifact retrieval and vLLM deployment. Local Docker training is also available without Kubernetes. A Helm RBAC bootstrap chart and versioned training-image publishing workflow are included. See [Kubernetes setup and demo](docs/kubernetes.md) for NVKE, EKS, GKE, AKS, k3s and other standard Kubernetes targets, prerequisites and current limitations. Remote compute never activates automatically.
+
+### Distributed GPU training (optional)
+
+Native, Docker and Kubernetes training accept `--gpus N`. Multiple GPUs on one node use PyTorch DDP to distribute examples; each GPU still holds the model. The normal single-GPU workflow is unchanged. See [Distributed GPU training](docs/distributed-training.md) for the bundled demo, diagnostics and verification. Experimental multi-node DDP and FSDP unquantized LoRA are selectable; see the distributed guide for shared storage, networking, and verification requirements.

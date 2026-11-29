@@ -43,6 +43,9 @@ func applyLocalOutputSchema(ctx context.Context, cfg Config, payload map[string]
 }
 
 func runModelLab(args []string) error {
+	if len(args) > 0 && args[0] == "kube" {
+		return runModelLabKube(args[1:])
+	}
 	if len(args) > 0 && args[0] == "export-reviewed" {
 		if len(args) != 6 || args[1] != "--job" || args[3] != "--output" || args[5] != "--confirm-export" {
 			return fmt.Errorf("usage: model-lab export-reviewed --job DIR --output FILE --confirm-export")

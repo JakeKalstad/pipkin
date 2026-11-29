@@ -1,0 +1,7 @@
+Pipkin compute namespace prepared: {{ .Release.Namespace }}
+No workloads or GPU allocations were created by this chart.
+{{- if not .Values.rbac.subjects }}
+No RoleBinding subjects were configured. An administrator must authorize the intended user/group before use.
+{{- end }}
+From your local Pipkin checkout, save the cluster context and namespace in Model Lab > Optional compute, then run cluster diagnostics.
+GPU device plugin, storage provisioning and training images remain administrator-managed.

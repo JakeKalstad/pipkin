@@ -17,6 +17,7 @@ type labChoice struct{ Value, Label string }
 type labTask struct {
 	labAction
 	Help, Result    string
+	Stage           string
 	Basic, Advanced []labField
 }
 type labGroup struct {
@@ -30,7 +31,8 @@ var labGroups = []labGroup{
 	{ID: "data", Title: "2. Prepare examples", Help: "Define the output contract, check labelled examples and register a reusable dataset. Teacher generation is optional.", Commands: []string{"contract", "validate", "dataset", "dataset-export", "generate", "synthesize", "review-plan", "review", "merge", "export-reviewed"}},
 	{ID: "train", Title: "3. Fine-tune and serve", Help: "Train a small adapter on a CUDA GPU, register it, then start vLLM using the generated command. Stop competing GPU processes before training.", Commands: []string{"train", "register", "serve-command"}},
 	{ID: "evaluate", Title: "4. Evaluate and promote", Help: "Compare on untouched holdout examples. Promotion is optional and changes only a local registry pointer, not the serving process.", Commands: []string{"evaluate", "benchmark-promote", "promote", "active"}},
-	{ID: "setup", Title: "Setup and diagnostics", Help: "Core dependencies are sufficient for validation and inference. Training needs separate CUDA dependencies.", Commands: []string{"doctor", "list"}},
+	{ID: "setup", Title: "Setup and diagnostics", Help: "Core dependencies are sufficient for validation and inference. Local training needs CUDA. Optional remote GPU compute: pipkin model-lab kube --help (see docs/kubernetes.md).", Commands: []string{"doctor", "list"}},
+	{ID: "compute", Title: "Optional compute", Help: "Native training is still the default. Use a local Docker GPU or explicitly select a Kubernetes profile. Remote submissions transfer data and may incur charges. Cancelling the local command does not cancel a submitted cluster job.", Commands: []string{"compute-container-train", "compute-contexts", "compute-save-profile", "compute-profiles", "compute-remove-profile", "compute-doctor", "compute-discover", "compute-train", "compute-jobs", "compute-status", "compute-logs", "compute-fetch", "compute-serve", "compute-forward", "compute-cancel", "compute-stop-serving", "compute-clean-inputs", "compute-delete-storage"}},
 }
 var labTaskHelp = map[string][2]string{
 	"doctor":            {"Check both Python environments, installed packages and CUDA. The default exit code checks core readiness.", "A diagnostic JSON report and installation hints. Use --training for a strict training readiness check."},
@@ -56,7 +58,7 @@ var labTaskHelp = map[string][2]string{
 	"active":            {"Inspect the selected adapter for a contract hash (shown by contract registration or in the registry).", "Active model and its evaluation metadata, if any."},
 }
 var labFieldHelp = map[string]string{
-	"schema": "JSON Schema file on this machine. Choose a registry contract or a bundled example.", "data": "JSONL file with one prompt/output record per line; not the dataset registry ID.", "data-second": "Another reviewed JSONL file using the same contract.", "name": "A registry ID, not a filesystem path. Use a new version for new artifacts.", "model": "Exact model ID. For inference/evaluation it must be served by the endpoint; for training use original model weights.", "base-url": "API base ending in /v1. Loopback is local; other addresses receive your prompts.", "api-key-env": "Name of an exported environment variable, never the key itself.", "mode": "Structured enforces the schema at generation; off tests learned behaviour without decoder constraints.", "output": "A new path; existing artifacts are not overwritten. Parent directory must exist for file outputs.", "report": "A new JSON report path in an existing directory.", "run": "Directory produced by a successful training operation, containing manifest.json and adapter/.", "prompt-file": "A UTF-8 text file. Leave empty if typing the prompt below.", "prompt": "Optional inline prompt; visible to local process inspection. Leave empty when using a prompt file.", "holdout-data": "Independent evaluation JSONL. Leave empty to reserve a deterministic fraction of training examples.", "holdout": "Fraction reserved if no independent holdout file is supplied.", "rank": "Adapter capacity. Small ranks need less memory.", "epochs": "Passes over the training dataset. More is not always better.", "max-length": "Maximum training sequence tokens; long examples may be rejected.", "accumulation": "Number of steps accumulated before an update.", "revision": "Base checkpoint revision; use a pinned commit for reproducibility.", "max-model-len": "Serving context length, independent of training sequence length.", "min-examples": "Minimum independent holdout size; keep at least 30 for a real promotion.", "min-schema": "Required contract compliance from 0 to 1.", "min-exact": "Required exact match from 0 to 1.", "prompts": "JSONL rows containing prompt and optional system, without output labels.", "task-file": "Text file describing the task, policy and desired example diversity.", "decisions": "Checklist JSON with every row approved or rejected.", "baseline": "Saved evaluation report for the original base model.", "candidate": "Saved evaluation report for the trained adapter.", "job": "Absolute saved Pipkin delivery directory, not just its short ID.", "contract": "SHA-256 hash of the canonical contract, not its friendly registry name.", "max-tokens": "Maximum generated tokens per answer.", "count": "Number of synthetic candidate examples to request.", "batch-size": "Number of examples requested per teacher call.", "port": "Local vLLM HTTP port.",
+	"schema": "JSON Schema file on this machine. Choose a registry contract or a bundled example.", "data": "JSONL file with one prompt/output record per line; not the dataset registry ID.", "data-second": "Another reviewed JSONL file using the same contract.", "name": "A registry ID, not a filesystem path. Use a new version for new artifacts.", "model": "Exact model ID. For inference/evaluation it must be served by the endpoint; for training use original model weights.", "base-url": "API base ending in /v1. Loopback is local; other addresses receive your prompts.", "api-key-env": "Name of an exported environment variable, never the key itself.", "mode": "Structured enforces the schema at generation; off tests learned behaviour without decoder constraints.", "output": "A new path; existing artifacts are not overwritten. Parent directory must exist for file outputs.", "report": "A new JSON report path in an existing directory.", "run": "Directory produced by a successful training operation, containing manifest.json and adapter/.", "prompt-file": "A UTF-8 text file. Leave empty if typing the prompt below.", "prompt": "Optional inline prompt; visible to local process inspection. Leave empty when using a prompt file.", "holdout-data": "Independent evaluation JSONL. Leave empty to reserve a deterministic fraction of training examples.", "holdout": "Fraction reserved if no independent holdout file is supplied.", "rank": "Adapter capacity. Small ranks need less memory.", "epochs": "Passes over the training dataset. More is not always better.", "max-length": "Maximum training sequence tokens; long examples may be rejected.", "accumulation": "Number of steps accumulated before an update. Effective batch = GPUs × accumulation (one example per GPU).", "gpus": "Default 1. DDP replicates the model; FSDP shards it across GPUs. Choose unquantized LoRA with FSDP.", "parallelism": "ddp replicates the model; fsdp shards it. FSDP requires unquantized LoRA and at least two GPUs.", "revision": "Base checkpoint revision; use a pinned commit for reproducibility.", "max-model-len": "Serving context length, independent of training sequence length.", "min-examples": "Minimum independent holdout size; keep at least 30 for a real promotion.", "min-schema": "Required contract compliance from 0 to 1.", "min-exact": "Required exact match from 0 to 1.", "prompts": "JSONL rows containing prompt and optional system, without output labels.", "task-file": "Text file describing the task, policy and desired example diversity.", "decisions": "Checklist JSON with every row approved or rejected.", "baseline": "Saved evaluation report for the original base model.", "candidate": "Saved evaluation report for the trained adapter.", "job": "Absolute saved Pipkin delivery directory, not just its short ID.", "contract": "SHA-256 hash of the canonical contract, not its friendly registry name.", "max-tokens": "Maximum generated tokens per answer.", "count": "Number of synthetic candidate examples to request.", "batch-size": "Number of examples requested per teacher call.", "port": "Local vLLM HTTP port.",
 }
 var labAdvancedFields = map[string]bool{"revision": true, "holdout": true, "accumulation": true, "full-precision": true, "api-key-env": true, "max-tokens": true, "batch-size": true, "port": true, "max-model-len": true}
 
@@ -127,7 +129,7 @@ func labNewDemo() string {
 
 // Use a consistent demo ID across stages; never choose it for a custom task.
 func labGuidedActions(v labRegistryView, demo string) []labAction {
-	actions := labActionsFor(v)
+	actions := append(labActionsFor(v), computeActions()...)
 	dir := labDemoDir()
 	demo = validLabDemo(demo)
 	stamp := time.Now().UTC().Format("20060102-150405.000000000")
@@ -136,6 +138,9 @@ func labGuidedActions(v labRegistryView, demo string) []labAction {
 		a := &actions[i]
 		for j := range a.Fields {
 			f := &a.Fields[j]
+			if strings.HasPrefix(a.Name, "compute-") {
+				continue
+			}
 			f.Help = labFieldHelp[f.Name]
 			f.Advanced = labAdvancedFields[f.Name]
 			if f.Name == "output" && f.Default == "" {
@@ -240,7 +245,13 @@ func labGroupsFor(actions []labAction) []labGroup {
 					continue
 				}
 				h := labTaskHelp[name]
+				if strings.HasPrefix(name, "compute-") {
+					h = computeHelp(name)
+				}
 				t := labTask{labAction: a, Help: h[0], Result: h[1]}
+				if stage := computeStage(a.Name); stage != "" && (len(out[i].Tasks) == 0 || computeStage(out[i].Tasks[len(out[i].Tasks)-1].Name) != stage) {
+					t.Stage = stage
+				}
 				for _, f := range a.Fields {
 					if f.Advanced {
 						t.Advanced = append(t.Advanced, f)
@@ -396,8 +407,8 @@ func (a *App) modelLabTUI(reader *bufio.Reader, restore func()) {
 		for i, g := range groups {
 			fmt.Printf("%d. %s\n   %s\n", i+1, g.Title, g.Help)
 		}
-		fmt.Print("6. Browse saved registry\n7. Start a fresh ticket demo (fill example paths)\n8. Clear preset / registry selection\n9. Advanced CLI arguments\n")
-		n, e := labPick(reader, 9)
+		fmt.Printf("%d. Browse saved registry\n%d. Start a fresh ticket demo (fill example paths)\n%d. Clear preset / registry selection\n%d. Advanced CLI arguments\n", len(groups)+1, len(groups)+2, len(groups)+3, len(groups)+4)
+		n, e := labPick(reader, len(groups)+4)
 		if e != nil || n == -1 {
 			return
 		}
@@ -406,7 +417,7 @@ func (a *App) modelLabTUI(reader *bufio.Reader, restore func()) {
 			continue
 		}
 		switch n {
-		case 5:
+		case len(groups):
 			if len(v.Entries) == 0 {
 				fmt.Println("No saved entries. Start with Prepare examples.")
 				continue
@@ -425,7 +436,7 @@ func (a *App) modelLabTUI(reader *bufio.Reader, restore func()) {
 				fmt.Println("Matching forms are prefilled; select a task next.")
 			}
 			continue
-		case 6:
+		case len(groups) + 1:
 			if labDemoDir() == "" {
 				fmt.Println("Demo files not found. Launch Pipkin from its source checkout.")
 				continue
@@ -434,10 +445,10 @@ func (a *App) modelLabTUI(reader *bufio.Reader, restore func()) {
 			kind, name = "", ""
 			fmt.Println("Start with Try a model or Prepare examples. Train only after stopping vLLM. Demo holdout is too small for promotion.")
 			continue
-		case 7:
+		case len(groups) + 2:
 			demo, kind, name = "", "", ""
 			continue
-		case 8:
+		case len(groups) + 3:
 			raw, e := labReadLine(reader, "JSON argument array (Enter = back): ")
 			if e != nil {
 				return
@@ -455,6 +466,28 @@ func (a *App) modelLabTUI(reader *bufio.Reader, restore func()) {
 			continue
 		}
 		g := groups[n]
+		if g.ID == "compute" {
+			computeTUIJobs()
+			stages := []string{"Local container", "Connect a cluster", "Train and retrieve", "Serve and clean up"}
+			fmt.Println("Choose a compute workflow:")
+			for i, s := range stages {
+				fmt.Printf("%d. %s\n", i+1, s)
+			}
+			index, e := labPick(reader, len(stages))
+			if e != nil {
+				return
+			}
+			if index < 0 {
+				continue
+			}
+			var tasks []labTask
+			for _, t := range g.Tasks {
+				if computeStage(t.Name) == stages[index] {
+					tasks = append(tasks, t)
+				}
+			}
+			g.Tasks = tasks
+		}
 		if g.ID == "data" {
 			g.Tasks = append([]labTask{{labAction: labAction{Name: "contract-inline", Title: "Create schema from JSON", Fields: []labField{lf("name", "New contract ID", ""), lf("schema-json", "JSON Schema (one line)", "")}}, Help: "Paste a JSON Schema on one line. This registers an immutable contract.", Result: "New contract and canonical hash.", Basic: []labField{{Name: "name", Label: "New contract ID", Help: labFieldHelp["name"]}, {Name: "schema-json", Label: "JSON Schema (one line)", Help: "Paste a complete JSON Schema object, for example {\"type\":\"object\"}."}}}}, g.Tasks...)
 		}

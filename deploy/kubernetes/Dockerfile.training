@@ -1,0 +1,7 @@
+# Build from repository root; separate CUDA runtime from vLLM.
+FROM pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime
+COPY requirements-model-lab*.txt /opt/pipkin/
+RUN pip install --no-cache-dir -r /opt/pipkin/requirements-model-lab.txt "boto3>=1.35,<2" && pip check
+COPY cmd/pipkin/model_lab.py cmd/pipkin/model_lab_s3.py /opt/pipkin/
+ENV PYTHONUNBUFFERED=1 HOME=/tmp
+USER 1000:1000

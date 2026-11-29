@@ -1,0 +1,5 @@
+apiVersion: v2
+name: pipkin-compute
+description: Optional namespace-scoped compute preparation for a local Pipkin client
+version: 0.1.0
+type: application

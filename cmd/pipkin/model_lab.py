@@ -15,6 +15,8 @@ import shlex
 import math
 import fcntl
 import contextlib
+import subprocess
+import signal
 
 
 def parse_json(text):
@@ -102,6 +104,95 @@ def write_rows(path, rows):
     Path(path).write_text(''.join(json.dumps(r, ensure_ascii=False)+'\n' for r in rows))
 
 
+def gpu_count(value):
+    count = int(value)
+    if not 1 <= count <= 64:
+        raise argparse.ArgumentTypeError('GPU count must be between 1 and 64')
+    return count
+
+
+def set_manifest_status(target, status):
+    path = target/'manifest.json'
+    if not path.is_file():
+        return
+    manifest = parse_json(path.read_text())
+    manifest['status'] = status
+    fd, tmp = tempfile.mkstemp(dir=target, prefix='.manifest-')
+    try:
+        with os.fdopen(fd, 'w') as stream:
+            json.dump(manifest, stream, indent=2)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+
+
+def validate_topology(args):
+    if not 0 <= args.node_rank < args.nodes:
+        raise ValueError('node rank must be between 0 and nodes-1')
+    if args.nodes > 1 and (not args.master_addr or not args.run_id or not re.fullmatch(r'[A-Za-z0-9_.-]{1,100}', args.run_id)):
+        raise ValueError('multi-node requires --master-addr and a unique --run-id shared by all nodes')
+    if not 1 <= args.master_port <= 65535:
+        raise ValueError('invalid master port')
+    if args.parallelism == 'fsdp' and (args.nodes * args.gpus < 2 or not args.full_precision):
+        raise ValueError('FSDP requires at least two total GPUs and --full-precision (unquantized LoRA)')
+
+
+def wait_for(path, predicate, timeout=600):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.is_file():
+            try:
+                value = parse_json(path.read_text())
+                if predicate(value): return value
+            except (ValueError, OSError): pass
+        time.sleep(1)
+    raise RuntimeError(f'timed out waiting for shared run state: {path}')
+
+
+def launch_distributed(args):
+    # The parent owns the lock and completion marker. Workers never acquire it.
+    import torch
+    if torch.cuda.device_count() < args.gpus:
+        raise ValueError(f'requested {args.gpus} GPUs but only {torch.cuda.device_count()} visible')
+    if not torch.distributed.is_nccl_available():
+        raise ValueError('distributed CUDA training requires PyTorch with NCCL')
+    source = globals().get('PIPKIN_EMBEDDED_SOURCE')
+    entry = ['-c', source] if source is not None else [str(Path(__file__).resolve())]
+    topology = ['--standalone', '--nnodes=1'] if args.nodes == 1 else ['--nnodes='+str(args.nodes), '--node-rank='+str(args.node_rank), '--master-addr='+args.master_addr, '--master-port='+str(args.master_port), '--rdzv-id='+args.run_id, '--rdzv-conf=timeout=600']
+    command = [sys.executable, '-I', '-m', 'torch.distributed.run', *topology,
+               '--nproc-per-node='+str(args.gpus), '--max-restarts=0', '--no-python',
+               sys.executable, '-I', '-u', *entry, *sys.argv[1:]]
+    env = dict(os.environ, PIPKIN_DDP_WORKER='1')
+    # A new process group keeps cancellation targeted to this run.
+    child = subprocess.Popen(command, env=env, start_new_session=True)
+    def forward(signum, frame):
+        if child.poll() is None:
+            child.send_signal(signum)
+    handlers = {sig: signal.signal(sig, forward) for sig in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        code = child.wait()
+        if code:
+            raise RuntimeError(f'distributed training failed (torchrun exit {code}); inspect worker logs')
+    finally:
+        for sig, handler in handlers.items(): signal.signal(sig, handler)
+    target = Path(args.output).resolve()
+    if args.nodes > 1:
+        write_json(target/f'.node-{args.node_rank}.json', {'run_id':args.run_id,'status':'exited'})
+        if args.node_rank != 0:
+            wait_for(target/'manifest.json', lambda m: m.get('run_id') == args.run_id and m.get('status') in ('complete','failed'))
+            if parse_json((target/'manifest.json').read_text())['status'] != 'complete': raise RuntimeError('distributed run failed')
+            return
+        for node in range(args.nodes):
+            wait_for(target/f'.node-{node}.json', lambda m: m.get('run_id') == args.run_id and m.get('status') == 'exited')
+    manifest = parse_json((target/'manifest.json').read_text())
+    if manifest.get('status') != 'finalizing' or manifest.get('world_size') != args.gpus * args.nodes:
+        raise RuntimeError('distributed training did not produce a finalized run')
+    if not all((target/'adapter'/name).is_file() for name in ('adapter_config.json','adapter_model.safetensors')):
+        raise RuntimeError('distributed training did not produce the required adapter files')
+    set_manifest_status(target, 'complete')
+    print(f'Adapter saved: {target / "adapter"}')
+
+
 def train(args, check, rows):
     import torch
     from datasets import Dataset
@@ -110,6 +201,19 @@ def train(args, check, rows):
     from trl import SFTConfig, SFTTrainer
     if not torch.cuda.is_available():
         raise ValueError('training requires a CUDA GPU')
+    distributed = os.environ.get('PIPKIN_DDP_WORKER') == '1'
+    local_rank = int(os.environ['LOCAL_RANK']) if distributed else 0
+    rank = int(os.environ['RANK']) if distributed else 0
+    world_size = int(os.environ['WORLD_SIZE']) if distributed else 1
+    if world_size != args.gpus * args.nodes or (distributed and (world_size < 2 or rank != args.node_rank * args.gpus + local_rank or int(os.environ['LOCAL_WORLD_SIZE']) != args.gpus)):
+        raise ValueError('distributed worker topology does not match Pipkin launch')
+    torch.cuda.set_device(local_rank)
+    if distributed:
+        from datetime import timedelta
+        torch.distributed.init_process_group(backend='nccl', timeout=timedelta(minutes=5))
+    primary = rank == 0
+    def barrier():
+        if distributed: torch.distributed.barrier(device_ids=[local_rank])
     if args.rank < 1 or args.max_length < 32 or not math.isfinite(args.epochs) or args.epochs <= 0 or args.accumulation < 1:
         raise ValueError('invalid training parameters')
     if args.holdout_data:
@@ -119,25 +223,43 @@ def train(args, check, rows):
         train_rows, test_rows = split(rows, args.seed, args.holdout)
         if {r['prompt'] for r in train_rows} & {r['prompt'] for r in test_rows}: raise ValueError('duplicate prompts cross the split; use a curated holdout')
     target = Path(args.output).resolve()
-    target.mkdir(parents=True, exist_ok=False, mode=0o700)
-    write_rows(target/'train.jsonl', train_rows)
-    write_rows(target/'holdout.jsonl', test_rows)
-    write_json(target/'schema.json', check.schema)
-    write_json(target/'manifest.json', {'base_model': args.model, 'revision': args.revision, 'seed': args.seed,
+    if len(train_rows) < world_size: raise ValueError('training dataset must contain at least one example per GPU')
+    if distributed:
+        fingerprints = [None] * world_size
+        local = hashlib.sha256(json.dumps([check.schema, train_rows, test_rows, args.model, args.revision, args.rank, args.epochs, args.max_length, args.accumulation, args.parallelism, args.full_precision, args.seed], sort_keys=True).encode()).hexdigest()
+        torch.distributed.all_gather_object(fingerprints, local)
+        if len(set(fingerprints)) != 1: raise ValueError('distributed inputs or training settings differ across workers')
+    if primary:
+        write_rows(target/'train.jsonl', train_rows)
+        write_rows(target/'holdout.jsonl', test_rows)
+        write_json(target/'schema.json', check.schema)
+        write_json(target/'manifest.json', {'base_model': args.model, 'revision': args.revision, 'seed': args.seed,
         'dataset_sha256': hashlib.sha256(Path(args.data).read_bytes()).hexdigest(), 'rank': args.rank,
         'max_length': args.max_length, 'epochs': args.epochs, 'qlora': not args.full_precision,
-        'accumulation': args.accumulation, 'holdout': args.holdout, 'status': 'training'})
+        'accumulation': args.accumulation, 'holdout': args.holdout, 'status': 'training',
+        'world_size': world_size, 'parallelism': args.parallelism if distributed else 'single', 'nodes':args.nodes, 'gpus_per_node':args.gpus, 'run_id':args.run_id,
+        'effective_batch_size': world_size * args.accumulation})
+    barrier()
     dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     tok = AutoTokenizer.from_pretrained(args.model, revision=args.revision, trust_remote_code=False)
     if not tok.chat_template:
         raise ValueError('base tokenizer must provide a chat template')
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
-    kwargs = dict(revision=args.revision, torch_dtype=dtype, device_map={'': 0}, trust_remote_code=False)
+    kwargs = dict(revision=args.revision, torch_dtype=dtype, device_map={'': local_rank}, trust_remote_code=False)
     if not args.full_precision:
         kwargs['quantization_config'] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type='nf4',
             bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=dtype)
+    fsdp = args.parallelism == 'fsdp'
+    if fsdp:
+        kwargs.pop('device_map')  # FSDP owns placement and sharding, not the loader.
+        kwargs['torch_dtype'] = torch.float32  # uniform frozen/trainable parameter dtype; Trainer supplies mixed precision.
     model = AutoModelForCausalLM.from_pretrained(args.model, **kwargs)
+    fsdp_options = {}
+    if fsdp:
+        classes = getattr(model, '_no_split_modules', None)
+        if not classes: raise ValueError('FSDP requires a model exposing transformer layer classes')
+        fsdp_options = dict(fsdp='full_shard auto_wrap', fsdp_config={'transformer_layer_cls_to_wrap':list(classes), 'use_orig_params':True, 'sync_module_states':True, 'limit_all_gathers':True, 'activation_checkpointing':True, 'state_dict_type':'FULL_STATE_DICT'})
     if not args.full_precision:
         model = prepare_model_for_kbit_training(model)
     model.config.use_cache = False
@@ -157,20 +279,27 @@ def train(args, check, rows):
         peft_config=LoraConfig(r=args.rank, lora_alpha=args.rank*2, lora_dropout=0.05, target_modules='all-linear', task_type='CAUSAL_LM'),
         args=SFTConfig(output_dir=str(target/'checkpoints'), max_length=args.max_length, completion_only_loss=True,
             per_device_train_batch_size=1, per_device_eval_batch_size=1, gradient_accumulation_steps=args.accumulation,
-            num_train_epochs=args.epochs, learning_rate=2e-4, gradient_checkpointing=True, bf16=dtype==torch.bfloat16,
-            fp16=dtype==torch.float16, logging_steps=1, save_strategy='epoch', eval_strategy='no', report_to='none', seed=args.seed))
+            num_train_epochs=args.epochs, learning_rate=2e-4, gradient_checkpointing=not fsdp, gradient_checkpointing_kwargs={'use_reentrant':False},
+            ddp_find_unused_parameters=False if distributed else None, bf16=dtype==torch.bfloat16,
+            fp16=dtype==torch.float16, logging_steps=1, save_strategy='no' if fsdp else 'epoch', eval_strategy='no', report_to='none', seed=args.seed, **fsdp_options))
     trainer.train()
+    if fsdp:
+        trainer.accelerator.state.fsdp_plugin.set_state_dict_type('FULL_STATE_DICT')
     trainer.save_model(str(target/'adapter'))
-    tok.save_pretrained(target/'adapter')
-    manifest = parse_json((target/'manifest.json').read_text())
-    manifest['status'] = 'complete'
-    manifest['revision'] = getattr(model.config,'_commit_hash',None) or args.revision
-    manifest['contract_sha256'] = canonical_digest(check.schema)
-    manifest['holdout_sha256'] = digest(target/'holdout.jsonl')
-    manifest['metrics'] = {k:v for k,v in (trainer.state.log_history[-1] if trainer.state.log_history else {}).items() if isinstance(v,(int,float)) and math.isfinite(v)}
-    report_metrics('training', {'base_model':args.model, **manifest['metrics']})
-    write_json(target/'manifest.json', manifest)
-    print(f'Adapter saved: {target / "adapter"}')
+    barrier()
+    if primary:
+        tok.save_pretrained(target/'adapter')
+        manifest = parse_json((target/'manifest.json').read_text())
+        manifest['status'] = 'finalizing' if distributed else 'complete'
+        manifest['revision'] = getattr(model.config,'_commit_hash',None) or args.revision
+        manifest['contract_sha256'] = canonical_digest(check.schema)
+        manifest['holdout_sha256'] = digest(target/'holdout.jsonl')
+        manifest['metrics'] = {k:v for k,v in (trainer.state.log_history[-1] if trainer.state.log_history else {}).items() if isinstance(v,(int,float)) and math.isfinite(v)}
+        report_metrics('training', {'base_model':args.model, **manifest['metrics']})
+        write_json(target/'manifest.json', manifest)
+        if not distributed: print(f'Adapter saved: {target / "adapter"}')
+    barrier()
+    if distributed: torch.distributed.destroy_process_group()
 
 
 def evaluate(args, check, rows):
@@ -231,6 +360,13 @@ def main():
             cmd.add_argument('--output', required=True)
             cmd.add_argument('--revision', default='main')
             cmd.add_argument('--rank', type=int, default=8)
+            cmd.add_argument('--gpus', type=gpu_count, default=1, help='GPUs on one machine; >1 uses DDP, not model sharding')
+            cmd.add_argument('--nodes', type=gpu_count, default=1)
+            cmd.add_argument('--node-rank', type=int, default=int(os.getenv('PIPKIN_NODE_RANK','0')))
+            cmd.add_argument('--master-addr')
+            cmd.add_argument('--master-port', type=int, default=29500)
+            cmd.add_argument('--run-id')
+            cmd.add_argument('--parallelism', choices=['ddp','fsdp'], default='ddp')
             cmd.add_argument('--max-length', type=int, default=1024)
             cmd.add_argument('--epochs', type=float, default=3)
             cmd.add_argument('--accumulation', type=int, default=8)
@@ -255,16 +391,25 @@ def main():
     if args.command == 'validate':
         print(f'Validated {len(rows)} examples')
     elif args.command == 'train':
-        with training_lock():
-            target=Path(args.output).resolve()
-            existed=target.exists()
-            try:
-                train(args, check, rows)
-            except BaseException:
-                manifest=target/'manifest.json'
-                if not existed and manifest.is_file():
-                    value=parse_json(manifest.read_text()); value['status']='failed'; write_json(manifest,value)
-                raise
+        validate_topology(args)
+        if os.environ.get('PIPKIN_DDP_WORKER') == '1':
+            train(args, check, rows)
+        else:
+            if any(key in os.environ for key in ('RANK','LOCAL_RANK','WORLD_SIZE')):
+                raise ValueError('start training through Pipkin, not an external distributed launcher')
+            with (training_lock() if args.node_rank == 0 else contextlib.nullcontext()):
+                target=Path(args.output).resolve()
+                if args.node_rank == 0:
+                    target.mkdir(parents=True, exist_ok=False, mode=0o700)
+                    write_json(target/'manifest.json', {'status':'training', 'base_model':args.model, 'world_size':args.gpus * args.nodes, 'run_id':args.run_id})
+                else:
+                    wait_for(target/'manifest.json', lambda m: m.get('run_id') == args.run_id and m.get('status') == 'training')
+                try:
+                    if args.gpus * args.nodes > 1: launch_distributed(args)
+                    else: train(args, check, rows)
+                except BaseException:
+                    if args.node_rank == 0: set_manifest_status(target, 'failed')
+                    raise
     else:
         from urllib.parse import urlsplit
         if urlsplit(args.base_url).hostname not in ('localhost','127.0.0.1','::1') and not args.confirm_send:
@@ -444,6 +589,7 @@ def synthesize(a):
 
 
 def add_commands(sub):
+    sub.add_parser('kube', help='optional Kubernetes training and serving; run model-lab kube --help')
     sub.add_parser('doctor', help='check Python environments, dependencies and CUDA')
     p=sub.add_parser('generate',help='label explicit prompts with a teacher; review the resulting candidates')
     for key in ('schema','prompts','output','model','base-url'): p.add_argument('--'+key,required=True)

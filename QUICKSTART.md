@@ -363,3 +363,27 @@ make test-model-lab  # Python needs jsonschema and lark
 ```
 
 Real provider calls, GPU training, vLLM LoRA serving and Langfuse delivery are target-machine checks; the offline tests do not establish those integrations work on your machine. For full options see [README](README.md) and [Model Lab](docs/model-lab.md).
+
+## Optional: use a Kubernetes GPU instead
+
+Local execution remains the default. No Kubernetes dependency is needed for local use. If you already have a GPU-enabled NVKE, EKS, GKE, AKS, k3s or other Kubernetes workload cluster, set the explicit context and namespace and run `pipkin model-lab kube discover`. The [Kubernetes quickstart](docs/kubernetes.md) covers existing vLLM endpoints, the bundled ticket demo, remote training, fetching artifacts, serving, and cleanup. Open Model Lab → Optional compute in the browser or terminal (`M`) to save a compute profile, check a cluster, submit a job, inspect its persistent record, retrieve artifacts, and deploy or forward vLLM. See the guide for Helm bootstrap, versioned images and optional S3/MinIO storage.
+
+### Optional local Docker training (no cluster)
+
+Stop vLLM, then run `make training-image`. In Model Lab → Optional compute → Local container, use the default bundled ticket demo and a fresh output directory. Register the resulting adapter using Fine-tune and serve. CLI equivalent:
+
+```sh
+./pipkin model-lab kube container-train --demo-dir examples/model-lab/ticket-demo --output "$PWD/ticket-docker-v1" --confirm-submit
+```
+
+No host training environment is needed. Docker with NVIDIA GPU support is required; the first run downloads model weights.
+
+## Optional: train on multiple GPUs
+
+Leave all settings unchanged on a one-GPU machine. For native training on two GPUs, add `--gpus 2` to the demo training command (standard LoRA is the simplest starting point). `pipkin model-lab doctor --training --full-precision` reports the visible device count and NCCL availability. For local Docker and Kubernetes training, the same `--gpus 2` option requests two GPUs; on Kubernetes both must fit on the same node. Rebuild or publish the training image from this checkout first. The web/TUI training forms expose the GPU count. DDP distributes training examples, not model weights; every GPU must fit the base model and adapter. See the [distributed training tutorial](docs/distributed-training.md) for complete commands and checks.
+
+Optional CPU-only verification (PyTorch installed): `make test-distributed-runtime`. This exercises a real collective, not actual GPU fine-tuning.
+
+### Optional: FSDP and multiple nodes
+
+For two local GPUs, add `--parallelism fsdp --full-precision --gpus 2` to native training. For a Kubernetes cluster, choose `--nodes 2 --gpus 1 --parallelism fsdp --storage-class YOUR_RWX_CLASS` in the remote demo plan; review before adding `--confirm-submit`. Native multi-host execution requires explicit rank and rendezvous settings. These are experimental unquantized LoRA paths; see the [multi-node tutorial](docs/distributed-training.md#multi-node-training-and-fsdp-experimental). Single-GPU defaults are unchanged.

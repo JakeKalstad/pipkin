@@ -1,0 +1,9 @@
+# No GPU workloads or public services are created by default.
+rbac:
+  create: true
+  # Existing Kubernetes users/groups/service accounts approved by an administrator.
+  # subjects:
+  #   - kind: User
+  #     name: developer@example.com
+  #     apiGroup: rbac.authorization.k8s.io
+  subjects: []

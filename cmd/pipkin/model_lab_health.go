@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -86,6 +87,8 @@ if mode=='import' and 'torch' in sys.argv[2:] and not result['packages']['torch'
     try:
         import torch
         result['cuda']='available' if torch.cuda.is_available() else 'unavailable'
+        result['gpu_count']=torch.cuda.device_count()
+        result['nccl']=torch.distributed.is_nccl_available()
     except Exception as e:
         result['cuda']='ERROR: '+str(e)[:300]
 print(json.dumps(result))`
@@ -94,6 +97,8 @@ type labHealth struct {
 	Path, Source, Version, Executable, CUDA, Error, Install string
 	Tier                                                    string
 	Isolated                                                bool
+	GPUCount                                                int  `json:"gpu_count"`
+	NCCL                                                    bool `json:"nccl"`
 	Packages                                                map[string]string
 }
 
@@ -187,7 +192,11 @@ func checkedLabCommand(ctx context.Context, args []string) (*exec.Cmd, error) {
 	if !h.Ready() || (training && h.CUDA != "available") {
 		return nil, fmt.Errorf("interpreter %s (%s): %s; packages: %v; CUDA: %s. Run %s and pipkin model-lab doctor; check explicit interpreter overrides", h.Path, h.Source, h.Error, h.Packages, h.CUDA, h.Install)
 	}
-	return labPythonCmd(ctx, h.Path, append([]string{"-u", "-c", modelLabScript}, args...)...), nil
+	source := modelLabScript
+	if training {
+		source = "PIPKIN_EMBEDDED_SOURCE = " + strconv.Quote(modelLabScript) + "\n" + modelLabScript
+	}
+	return labPythonCmd(ctx, h.Path, append([]string{"-u", "-c", source}, args...)...), nil
 }
 func labDoctor(ctx context.Context, args []string, out io.Writer) error {
 	strict, full := false, false

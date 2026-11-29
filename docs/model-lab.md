@@ -97,6 +97,8 @@ RUN="$HOME/pipkin/model-lab/runs/tickets-v1"
   --output "$RUN" --epochs 3 --rank 8 --max-length 1024
 ```
 
+For single-node distributed data parallel training, add `--gpus N` (default 1). Each worker retains a full copy of the base model and adapter. See [Distributed GPU training](distributed-training.md) for native, Docker and Kubernetes examples, diagnostics and limitations.
+
 Supply `--holdout-data independent.jsonl` for an independently authored frozen test set; otherwise `--holdout 0.2 --seed 42` makes a deterministic split. Exact prompt overlap is rejected; semantic/near-duplicate leakage still requires review. The holdout is never passed to the trainer. Outputs include schema, manifest, train/holdout data, adapter, tokenizer and checkpoints. Use `--revision` to pin an immutable base checkpoint; the resolved commit is recorded when available. Failed runs cannot register; use a new output directory for retries. Forced termination can leave a manifest marked `training`. Checkpoint resume is not implemented. `--full-precision` disables 4-bit quantization but still trains LoRA in BF16/FP16. An advisory lock prevents concurrent Model Lab training in the same registry; it does not coordinate other GPU workloads.
 
 ## 4. Register and serve

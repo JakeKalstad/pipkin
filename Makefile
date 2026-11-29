@@ -3,7 +3,7 @@
 
 APP := pipkin
 EXT_DIR := extension
-VSIX := pipkin-vscodium-0.18.0.vsix
+VSIX := pipkin-vscodium-0.16.0.vsix
 
 all: install install-extension
 
@@ -52,8 +52,29 @@ install-model-lab:
 
 test-model-lab:
 	python3 -m unittest discover -s tests -p 'test_model_lab.py'
+	python3 -m unittest discover -s tests -p 'test_model_lab_distributed.py'
 
 .PHONY: quickstart-smoke
 QUICKSTART_PYTHON ?= python3
 quickstart-smoke: build
 	$(QUICKSTART_PYTHON) tests/quickstart_smoke.py ./$(APP)
+
+.PHONY: test-kubernetes
+test-kubernetes:
+	python3 -m unittest discover -s tests -p 'test_model_lab_kube.py'
+	python3 -m unittest discover -s tests -p 'test_compute_profiles.py'
+
+.PHONY: training-image helm-check
+TRAINING_IMAGE ?= pipkin-training:demo
+training-image:
+	docker build -f deploy/kubernetes/Dockerfile.training -t "$(TRAINING_IMAGE)" .
+
+helm-check:
+	helm lint deploy/helm/pipkin-compute
+	helm template pipkin deploy/helm/pipkin-compute --namespace pipkin >/dev/null
+
+.PHONY: test-distributed-runtime
+# Optional: choose an isolated interpreter with PyTorch installed (CPU is sufficient).
+DISTRIBUTED_TEST_PYTHON ?= python3
+test-distributed-runtime:
+	$(DISTRIBUTED_TEST_PYTHON) tests/distributed_runtime.py

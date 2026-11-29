@@ -59,7 +59,6 @@ type Config struct {
 	LangfusePublicKeyEnv string `json:"langfuse_public_key_env,omitempty"`
 	LangfuseSecretKeyEnv string `json:"langfuse_secret_key_env,omitempty"`
 }
-
 type Node struct {
 	name, rel                        string
 	dir, expanded, selected, ignored bool
@@ -67,7 +66,6 @@ type Node struct {
 	parent                           *Node
 	children                         []*Node
 }
-
 type App struct {
 	root           *Node
 	cwd            string

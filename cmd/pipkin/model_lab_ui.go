@@ -164,7 +164,7 @@ var labActions = []labAction{
 	{"dataset", "Register reviewed dataset", []labField{lf("name", "Dataset name", ""), lf("schema", "Schema file", ""), lf("data", "Reviewed JSONL", ""), toggle("reviewed", "I reviewed the examples")}},
 	{"dataset-export", "Export registered dataset", []labField{lf("name", "Dataset name", ""), lf("output", "New output directory", "")}},
 	{"validate", "Validate dataset", []labField{lf("schema", "Schema file", ""), lf("data", "Dataset JSONL", "")}},
-	{"train", "Train adapter", []labField{lf("model", "Base model ID or local path", "Qwen/Qwen2.5-0.5B-Instruct"), lf("schema", "Schema file", ""), lf("data", "Reviewed dataset JSONL", ""), lf("output", "New training run directory", ""), lf("revision", "Base revision", "main"), lf("epochs", "Epochs", "2"), lf("rank", "LoRA rank", "4"), lf("max-length", "Maximum sequence length", "512"), lf("holdout", "Holdout fraction", "0.2"), opt("holdout-data", "Independent holdout JSONL (optional)", ""), lf("accumulation", "Gradient accumulation", "1"), toggle("full-precision", "Use unquantized LoRA (more memory)")}},
+	{"train", "Train adapter", []labField{lf("model", "Base model ID or local path", "Qwen/Qwen2.5-0.5B-Instruct"), lf("schema", "Schema file", ""), lf("data", "Reviewed dataset JSONL", ""), lf("output", "New training run directory", ""), lf("revision", "Base revision", "main"), lf("epochs", "Epochs", "2"), lf("rank", "LoRA rank", "4"), lf("max-length", "Maximum sequence length", "512"), lf("holdout", "Holdout fraction", "0.2"), opt("holdout-data", "Independent holdout JSONL (optional)", ""), lf("accumulation", "Gradient accumulation", "1"), lf("gpus", "GPUs on this machine", "1"), opt("parallelism", "Parallelism (ddp or fsdp)", "ddp"), toggle("full-precision", "Use unquantized LoRA (more memory)")}},
 	{"evaluate", "Evaluate served model", []labField{lf("model", "Model ID", ""), lf("schema", "Schema file", ""), lf("data", "Holdout JSONL", ""), lf("base-url", "OpenAI-compatible endpoint", "http://127.0.0.1:8000/v1"), lf("mode", "Constraint mode", "off"), lf("report", "New report JSON file", ""), opt("api-key-env", "API key environment variable name", ""), lf("max-tokens", "Maximum generated tokens", "1024"), toggle("confirm-send", "Authorize sending examples to a non-loopback endpoint")}},
 	{"register", "Register trained adapter", []labField{lf("name", "Adapter name", ""), lf("run", "Training run directory", "")}},
 	{"serve-command", "Build vLLM serve command", []labField{lf("name", "Adapter name", ""), lf("port", "Port", "8000"), opt("max-model-len", "Serving context length (optional)", "2048")}},
@@ -177,6 +177,9 @@ var labActions = []labAction{
 }
 
 func guidedLabArgs(action string, values func(string) string) ([]string, error) {
+	if strings.HasPrefix(action, "compute-") {
+		return computeGuidedArgs(action, values)
+	}
 	if action == "contract-inline" {
 		name, schema := strings.TrimSpace(values("name")), strings.TrimSpace(values("schema-json"))
 		if !labRegistryName.MatchString(name) || len(schema) == 0 || len(schema) > 65536 {
@@ -222,11 +225,13 @@ var labPageSource string
 var labPage = template.Must(template.New("lab").Parse(labPageSource))
 
 type labWebState struct {
-	mu              sync.Mutex
-	status, logPath string
-	cancel          context.CancelFunc
-	servedModels    []string
-	servedEndpoint  string
+	mu                        sync.Mutex
+	status, logPath           string
+	cancel                    context.CancelFunc
+	forwardCancel             context.CancelFunc
+	forwardStatus, forwardLog string
+	servedModels              []string
+	servedEndpoint            string
 }
 
 func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string, protected func(http.ResponseWriter, *http.Request) bool) {
@@ -241,6 +246,13 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		if r.PostForm.Get("action") == "stop-forward" {
+			if s.forwardCancel != nil {
+				s.forwardCancel()
+			}
+			http.Redirect(w, r, "/model-lab?group=compute", 303)
+			return
+		}
 		if r.PostForm.Get("action") == "cancel" {
 			if s.cancel != nil {
 				s.cancel()
@@ -274,12 +286,43 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 			http.Error(w, "cannot create log", 500)
 			return
 		}
+		if r.PostForm.Get("guided") == "compute-forward" {
+			if s.forwardCancel != nil {
+				log.Close()
+				http.Error(w, "Stop the current tunnel first", 409)
+				return
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			cmd := exec.CommandContext(ctx, "python3", append([]string{"-I", "-u", "-c", modelLabKubeScript}, args[1:]...)...)
+			cmd.Stdout, cmd.Stderr = log, log
+			cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+			cmd.WaitDelay = 10 * time.Second
+			s.forwardCancel = cancel
+			s.forwardStatus = "Starting tunnel — check output for readiness"
+			s.forwardLog = log.Name()
+			go func() {
+				err := cmd.Run()
+				log.Close()
+				cancel()
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				s.forwardCancel = nil
+				s.forwardStatus = "Tunnel closed"
+				if err != nil {
+					s.forwardStatus += " (" + err.Error() + ")"
+				}
+			}()
+			http.Redirect(w, r, "/model-lab?group=compute", 303)
+			return
+		}
 		ctx, cancel := context.WithCancel(context.Background())
 		s.cancel = cancel
 		s.status = "running " + args[0]
 		s.logPath = log.Name()
 		var cmd *exec.Cmd
-		if args[0] == "export-reviewed" {
+		if args[0] == "kube" {
+			cmd = exec.CommandContext(ctx, "python3", append([]string{"-I", "-u", "-c", modelLabKubeScript}, args[1:]...)...)
+		} else if args[0] == "export-reviewed" {
 			exe, e := os.Executable()
 			if e != nil {
 				_ = log.Close()
@@ -307,7 +350,7 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 					cmd.Stdout = log
 					cmd.Stderr = log
 					cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-					cmd.WaitDelay = 10 * time.Second
+					cmd.WaitDelay = 45 * time.Second
 				}
 			}
 			if err == nil && cmd != nil {
@@ -380,5 +423,28 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 	group := validLabGroup(r.URL.Query().Get("group"))
 	demo := validLabDemo(r.URL.Query().Get("demo"))
 	actions := labGuidedActions(registry, demo)
-	_ = labPage.Execute(w, map[string]any{"Group": group, "Demo": demo, "NewDemo": labNewDemo(), "DemoAvailable": labDemoDir() != "", "Groups": labGroupsFor(actions), "ReturnURL": labReturnURL(group, demo, registry.Selected.Kind, registry.Selected.Name), "Running": s.cancel != nil, "LogPath": s.logPath, "Token": token, "Status": s.status, "Log": logText, "Enabled": enabled, "ServedEndpoint": s.servedEndpoint, "ServedModels": s.servedModels, "Registry": registry, "Health": health})
+	_ = labPage.Execute(w, map[string]any{"Group": group, "Demo": demo, "NewDemo": labNewDemo(), "DemoAvailable": labDemoDir() != "", "Groups": labGroupsFor(actions), "ReturnURL": labReturnURL(group, demo, registry.Selected.Kind, registry.Selected.Name), "Running": s.cancel != nil, "LogPath": s.logPath, "Token": token, "Status": s.status, "Log": logText, "Enabled": enabled, "ServedEndpoint": s.servedEndpoint, "ServedModels": s.servedModels, "Registry": registry, "Health": health, "ComputeJobs": computeRecords("job"), "ComputeProfiles": computeRecords("profile"), "ForwardStatus": s.forwardStatus, "ForwardRunning": s.forwardCancel != nil, "ForwardLog": labTail(s.forwardLog)})
+}
+
+func labTail(path string) string {
+	if path == "" {
+		return ""
+	}
+	f, e := os.Open(path)
+	if e != nil {
+		return ""
+	}
+	defer f.Close()
+	info, e := f.Stat()
+	if e != nil {
+		return ""
+	}
+	offset := info.Size() - 16384
+	if offset < 0 {
+		offset = 0
+	}
+	_, _ = f.Seek(offset, 0)
+	b := make([]byte, 16384)
+	n, _ := f.Read(b)
+	return string(b[:n])
 }

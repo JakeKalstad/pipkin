@@ -5,5 +5,5 @@ trl>=0.23,<0.24
 peft>=0.17,<0.19
 datasets>=3.6,<5
 accelerate>=1.10,<2
-bitsandbytes>=0.50.2,<1
+bitsandbytes>=0.46,<0.49
 # Optional metrics export: install langfuse>=3,<4 separately.
