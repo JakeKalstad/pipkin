@@ -1,0 +1,3 @@
+# Schema validation, datasets, inference and evaluation. No GPU dependencies.
+jsonschema>=4.23,<5
+lark>=1.2,<2
