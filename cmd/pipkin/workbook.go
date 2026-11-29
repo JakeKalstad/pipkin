@@ -204,3 +204,51 @@ openSheet:
 	}
 	a.spreadsheetGrid(reader, input, "XLSX: "+sheet, sheet, rows)
 }
+
+// Preview uses the existing bounded workbook operations; no writes on GET.
+type workbookPreviewSheet struct {
+	Name    string  `json:"name"`
+	Rows    int     `json:"rows"`
+	Columns int     `json:"columns"`
+	Preview [][]any `json:"preview"`
+}
+
+func (s workbookPreviewSheet) Headers() []string {
+	n := min(s.Columns, 12)
+	result := make([]string, n)
+	for i := range result {
+		result[i] = csvColumnName(i)
+	}
+	return result
+}
+func (s workbookPreviewSheet) Number(i int) int { return i + 1 }
+func workspaceWorkbookPaths(root string) []string {
+	var paths []string
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, e := filepath.Rel(root, path)
+		if e != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == "." {
+			return nil
+		}
+		if !hiddenPathAllowed(rel, false) || ignored(d.Name(), d.IsDir()) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type().IsRegular() && spreadsheetPath(rel) {
+			paths = append(paths, rel)
+			if len(paths) >= 500 {
+				return filepath.SkipAll
+			}
+		}
+		return nil
+	})
+	return paths
+}

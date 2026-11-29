@@ -1,0 +1,2 @@
+{"prompt":"Classify: All users see a blank page instead of their dashboard.","output":{"category":"bug","urgent":true}}
+{"prompt":"Classify: Can you add a monthly reports download option?","output":{"category":"feature","urgent":false}}

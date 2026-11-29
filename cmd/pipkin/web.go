@@ -40,6 +40,7 @@ type webFile struct {
 type webDir struct {
 	Name, Rel              string
 	Dir, Ignored, Selected bool
+	Spreadsheet            bool
 	Children               []webDir
 }
 type webGitHistory struct {
@@ -51,6 +52,8 @@ type webGitHistory struct {
 
 type webPage struct {
 	Workbook                                                     bool
+	WorkbookPaths                                                []string
+	WorkbookSheets                                               []workbookPreviewSheet
 	WorkbookInput, WorkbookOutput, WorkbookEdits, WorkbookResult string
 	Project                                                      *projectInfo
 	ProjectProfiles                                              []projectProfile
@@ -233,7 +236,7 @@ func buildWebDirTree(root, base string, showHidden ...bool) ([]webDir, error) {
 		for _, node := range parent.children {
 			dirs = append(dirs, webDir{
 				Name: node.name, Rel: filepath.ToSlash(node.rel), Dir: node.dir,
-				Ignored: node.ignored, Selected: node.selected, Children: convert(node),
+				Ignored: node.ignored, Selected: node.selected, Children: convert(node), Spreadsheet: !node.dir && spreadsheetPath(node.rel) && hiddenPathAllowed(node.rel, false),
 			})
 		}
 		return dirs
@@ -355,6 +358,8 @@ func webHandlerForRoot(root string) http.Handler {
 		}
 		return true
 	}
+	lab := &labWebState{status: "idle"}
+	mux.HandleFunc("/model-lab", func(w http.ResponseWriter, r *http.Request) { lab.page(w, r, token, protected) })
 	mux.HandleFunc("GET /help", func(w http.ResponseWriter, r *http.Request) {
 		render(w, webPage{Title: "Help", Root: root, Help: true})
 	})
@@ -363,19 +368,37 @@ func webHandlerForRoot(root string) http.Handler {
 		render(w, webPage{Title: "About", Root: root, About: &build})
 	})
 	mux.HandleFunc("/workbook", func(w http.ResponseWriter, r *http.Request) {
-		page := webPage{Title: "Workbook", Root: root, Workbook: true}
-		if r.Method != http.MethodGet {
+		page := webPage{Title: "Spreadsheets", Root: root, Workbook: true}
+		page.WorkbookPaths = workspaceWorkbookPaths(root)
+		if r.Method == http.MethodGet {
+			page.WorkbookInput = strings.TrimSpace(r.URL.Query().Get("file"))
+		} else {
 			if !protected(w, r) {
 				return
 			}
 			page.WorkbookInput = strings.TrimSpace(r.PostForm.Get("file"))
-			page.WorkbookOutput = strings.TrimSpace(r.PostForm.Get("output"))
-			page.WorkbookEdits = r.PostForm.Get("edits")
+			if r.PostForm.Get("action") != "preview" {
+				page.WorkbookOutput = strings.TrimSpace(r.PostForm.Get("output"))
+				page.WorkbookEdits = r.PostForm.Get("edits")
+			}
+		}
+		if page.WorkbookInput != "" || r.Method != http.MethodGet {
 			result, err := workbookOperation(r.Context(), root, page.WorkbookInput, page.WorkbookOutput, []byte(strings.TrimSpace(page.WorkbookEdits)))
 			if err != nil {
 				page.Error, page.HTTPStatus = err.Error(), http.StatusUnprocessableEntity
-			} else if formatted, err := json.MarshalIndent(result, "", "  "); err == nil {
+			} else if page.WorkbookOutput != "" {
+				formatted, _ := json.MarshalIndent(result, "", "  ")
 				page.WorkbookResult = string(formatted)
+				page.Notice = "Saved a separate spreadsheet copy: " + page.WorkbookOutput
+			} else {
+				var preview struct {
+					Sheets []workbookPreviewSheet `json:"sheets"`
+				}
+				if err := json.Unmarshal(result, &preview); err != nil {
+					page.Error = "Could not display preview"
+				} else {
+					page.WorkbookSheets = preview.Sheets
+				}
 			}
 		}
 		render(w, page)

@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["changes"],"properties":{"changes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["path","content","delete"],"properties":{"path":{"type":"string"},"content":{"type":"string"},"delete":{"type":"boolean"}}}}}}

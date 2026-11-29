@@ -1,0 +1,48 @@
+{"prompt": "Classify: We need an optional compact table view.", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: A single user reports a duplicated notification.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: Please add dark mode.", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: Production search is unavailable to all users.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: The help page contains a broken image.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: All API requests return authentication errors.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: Add a way to archive completed tasks.", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: Can I invite another team member?", "output": {"category": "question", "urgent": false}}
+{"prompt": "Classify: The settings page has a spelling mistake.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: All invoices are being charged twice.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: Please support sorting projects by name.", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: The service is down across every region.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: How long are reports retained?", "output": {"category": "question", "urgent": false}}
+{"prompt": "Classify: Add keyboard shortcuts for navigation.", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: Every order is stuck and cannot be fulfilled.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: We would like bulk tagging.", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: Please add a monthly usage report.", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: How do I turn off email notifications?", "output": {"category": "question", "urgent": false}}
+{"prompt": "Classify: The confirmation email has an extra space.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: Please support saving search filters.", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: Is there a keyboard shortcut for search?", "output": {"category": "question", "urgent": false}}
+{"prompt": "Classify: Could you add a print-friendly invoice layout?", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: Where can I change my password?", "output": {"category": "question", "urgent": false}}
+{"prompt": "Classify: We would like scheduled CSV exports.", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: One optional filter resets after refresh.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: The welcome banner is clipped on narrow screens.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: How do I change the time zone?", "output": {"category": "question", "urgent": false}}
+{"prompt": "Classify: Where can I find my API key?", "output": {"category": "question", "urgent": false}}
+{"prompt": "Classify: All customers receive a 500 error at checkout.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: A chart legend uses the wrong colour.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: The footer year is incorrect.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: What does the pending status mean?", "output": {"category": "question", "urgent": false}}
+{"prompt": "Classify: One user reports a misaligned button.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: Which file formats are supported?", "output": {"category": "question", "urgent": false}}
+{"prompt": "Classify: How do I reset a saved filter?", "output": {"category": "question", "urgent": false}}
+{"prompt": "Classify: Every upload fails after the deployment.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: Could you support custom dashboard colours?", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: How do I download my invoice?", "output": {"category": "question", "urgent": false}}
+{"prompt": "Classify: Every customer dashboard returns a blank screen.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: Add a weekly summary email.", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: All password resets fail in production.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: No customer can download any invoice.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: The tooltip overlaps the icon on mobile.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: The profile avatar is slightly blurry.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: A column heading wraps awkwardly.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: Production login is unavailable for every account.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: The payment worker stopped processing every transaction.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: Where is the account settings page?", "output": {"category": "question", "urgent": false}}

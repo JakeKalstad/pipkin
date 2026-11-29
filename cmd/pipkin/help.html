@@ -22,7 +22,7 @@ LISTEN_URL=http://127.0.0.1:8787</pre>
 <p>Run <code>pipkin --project-profiles</code> to list the available profiles.</p>
 <ul>{{range .ProjectProfiles}}<li><code>{{.ID}}</code> — {{.Label}}</li>{{end}}</ul>
 <p>Open <a href="/project">Project</a> or press <kbd>J</kbd> to select a profile or initialise a repository. Pipkin writes the choice to <code>.pipkin-project.json</code> and applies the profile guidance to prompts.</p>
-<p>Open <a href="/workbook">Workbook</a> to inspect a CSV or XLSX file or change cells in a separate workbook copy. In the TUI, highlight a spreadsheet and press <kbd>W</kbd>. Choose a tab for XLSX if prompted. Use arrows to move, Enter to edit, and <kbd>s</kbd> to save a new copy. Run <code>make install-xlsx</code> from source or set <code>PIPKIN_XLSX_PYTHON</code> to an interpreter with openpyxl 3.1 or later.</p>
+<p>Open <a href="/workbook">Spreadsheets</a> to browse and preview a CSV or XLSX file or change cells in a separate workbook copy. In the TUI, highlight a spreadsheet and press <kbd>W</kbd>. Choose a tab for XLSX if prompted. Use arrows to move, Enter to edit, and <kbd>s</kbd> to save a new copy. Run <code>make install-xlsx</code> from source or set <code>PIPKIN_XLSX_PYTHON</code> to an interpreter with openpyxl 3.1 or later.</p>
 <pre>pipkin --workbook budget.xlsx --workbook-edits edits.json --workbook-output budget-reviewed.xlsx .</pre></section>
 <section class="card"><h2>MkDocs export</h2>
 <p>Select your source files and enter a documentation brief. Press <kbd>D</kbd> in the TUI or choose <strong>Export MkDocs ZIP</strong> in the web picker. Unzip the result, install its <code>requirements.txt</code>, and run <code>mkdocs serve</code> from the extracted folder.</p>

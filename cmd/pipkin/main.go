@@ -87,7 +87,7 @@ type App struct {
 	cachedJobs     []recentArtifact
 }
 
-var ignoreDirs = map[string]bool{".git": true, ".pipkin": true, ".venv": true, "venv": true, "env": true, "node_modules": true, "target": true, "__pycache__": true, ".pytest_cache": true, ".mypy_cache": true, ".ruff_cache": true, ".tox": true, ".idea": true, ".vscode": true, "_build": true, "deps": true, ".elixir_ls": true, ".next": true, ".nuxt": true, ".svelte-kit": true, ".turbo": true, "coverage": true, "vendor": true, "dist": true, "build": true, "tmp": true, "temp": true, ".cache": true}
+var ignoreDirs = map[string]bool{".git": true, ".pipkin": true, ".venv": true, ".venv-model-lab": true, "venv": true, "env": true, "node_modules": true, "target": true, "__pycache__": true, ".pytest_cache": true, ".mypy_cache": true, ".ruff_cache": true, ".tox": true, ".idea": true, ".vscode": true, "_build": true, "deps": true, ".elixir_ls": true, ".next": true, ".nuxt": true, ".svelte-kit": true, ".turbo": true, "coverage": true, "vendor": true, "dist": true, "build": true, "tmp": true, "temp": true, ".cache": true}
 var ignoreFiles = map[string]bool{".env": true, ".DS_Store": true, "Thumbs.db": true}
 
 func ignored(name string, dir bool) bool {
@@ -588,7 +588,13 @@ func completeMessages(ctx context.Context, cfg Config, system string, messages [
 		messages = append([]chatMessage{{"system", system}}, messages...)
 	}
 	payload["messages"] = messages
-	data, _ := json.Marshal(payload)
+	if err := applyLocalOutputSchema(ctx, cfg, payload); err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
 	req, e := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(cfg.BaseURL, "/")+path, bytes.NewReader(data))
 	if e != nil {
 		return "", e
@@ -808,6 +814,15 @@ func saveEditResponseText(output, first, retry string, cause error) error {
 }
 
 func sendOpenAI(ctx context.Context, cfg Config, root, input, output, prompt string, omitted *[]string, job *WorkflowJob) error {
+	var activeErr error
+	cfg, activeErr = activeEditModel(cfg)
+	if activeErr != nil {
+		return activeErr
+	}
+	if job != nil {
+		job.Model = cfg.Model
+	}
+	ctx = context.WithValue(ctx, outputSchemaKey{}, editOutputSchema)
 	original, e := zip.OpenReader(input)
 	if e != nil {
 		return e
@@ -1128,6 +1143,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Pipkin environment:", err)
 		os.Exit(1)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "model-lab" {
+		if err := runModelLab(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "Model Lab:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	snippet := flag.Bool("snippet", false, "answer a JSON snippet request from stdin")
 	mcpMode := flag.Bool("mcp", false, "start Pipkin MCP stdio server for OpenCode/Hermes")
 	webMode := flag.Bool("web", false, "serve local web review UI (requires LISTEN_URL)")
@@ -1161,6 +1183,10 @@ func main() {
 	projectType := flag.String("project-profile", "", "save a workspace profile")
 	initialProject := flag.String("init-project", "", "initialise a repository with the chosen profile")
 	showVersion := flag.Bool("version", false, "print build version")
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "Usage: pipkin [flags] [workspace]\n       pipkin model-lab --help")
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 	if *listProjectProfiles {
 		for _, profile := range projectProfiles {
@@ -1490,6 +1516,8 @@ func main() {
 				setTree(n, !n.selected)
 				recalc(n)
 			}
+		case "M":
+			a.modelLabTUI(reader, restore)
 		case "f":
 			a.freePromptTUI(reader, restore)
 		case "O":

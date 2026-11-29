@@ -1,0 +1,12 @@
+{"prompt": "Classify: We want a new calendar view for upcoming tasks.", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: The staging-only preview has a truncated label.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: Every live shipment is being assigned the wrong address.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: Could we add a button to duplicate a saved report?", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: How can I remove an old team invitation?", "output": {"category": "question", "urgent": false}}
+{"prompt": "Classify: Please introduce reusable notification templates.", "output": {"category": "feature", "urgent": false}}
+{"prompt": "Classify: What is the maximum attachment size?", "output": {"category": "question", "urgent": false}}
+{"prompt": "Classify: The search icon is one pixel off centre.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: One customer sees a cosmetic error in the report header.", "output": {"category": "bug", "urgent": false}}
+{"prompt": "Classify: Nobody can submit a new support request in production.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: A deployment has made every customer account inaccessible.", "output": {"category": "bug", "urgent": true}}
+{"prompt": "Classify: Where do I see the date of my next renewal?", "output": {"category": "question", "urgent": false}}

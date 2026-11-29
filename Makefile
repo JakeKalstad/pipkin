@@ -35,3 +35,16 @@ install-xlsx:
 		venv="$$(dirname "$$config")/xlsx-venv"; \
 		python3 -m venv "$$venv"; \
 		"$$venv/bin/python" -m pip install 'openpyxl>=3.1,<4'
+
+.PHONY: install-model-lab test-model-lab
+install-model-lab:
+	python3 -m venv .venv-model-lab
+	.venv-model-lab/bin/python -m pip install -r requirements-model-lab.txt
+
+test-model-lab:
+	python3 -m unittest discover -s tests -p 'test_model_lab.py'
+
+.PHONY: quickstart-smoke
+QUICKSTART_PYTHON ?= python3
+quickstart-smoke: build
+	$(QUICKSTART_PYTHON) tests/quickstart_smoke.py ./$(APP)

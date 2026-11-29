@@ -163,7 +163,7 @@ func (a *App) shortcutRows(width int) []string {
 		{"Files", []string{"↑↓ Move", "←→ Folders", "Space Toggle", "s Select one", "v View", "e Edit", "W Sheet", "H Hidden"}},
 		{"Work", work},
 		{"Output", []string{"z ZIP", "D MkDocs", "i Import", "O Open folder"}},
-		{"Workspace", []string{"J Project", "I Instructions", "m Model", "? Help", "q Quit"}},
+		{"Workspace", []string{"J Project", "I Instructions", "m Model", "M Model Lab", "? Help", "q Quit"}},
 	}
 
 	const indent = "            "

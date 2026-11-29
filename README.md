@@ -1,8 +1,12 @@
 # Pipkin
 
-**Work on software, research, and documents with local or hosted models.**
+**[Quickstart — providers, offline verification, LangGraph, Langfuse and a local fine-tuning demo](QUICKSTART.md)**
 
-Pipkin is an open-source workspace tool for focused AI tasks. Choose the files a model should see, ask a question or request a change, and review proposed edits before applying them. Start a research workspace, keep a conversation going, or turn selected files into a ready-to-serve MkDocs site.
+**[Bundled ticket triage training dataset](examples/model-lab/ticket-demo/README.md)**
+
+**Work with AI. Review its work. Train your own models.**
+
+Pipkin is an open-source workspace tool for focused AI tasks. Choose the files a model should see, ask a question or request a change, and review proposed edits before applying them. Start a research workspace, keep a conversation going, or turn selected files into a ready-to-serve MkDocs site. With Model Lab, build reusable output contracts, curate training datasets, fine-tune local models and evaluate adapters before using them in your everyday workflows.
 
 <p align="center">
   <img src="images/logo.svg" alt="Parcel, the Pipkin otter" width="96">
@@ -11,6 +15,8 @@ Pipkin is an open-source workspace tool for focused AI tasks. Choose the files a
 - **Choose the context.** Send the files relevant to the task so you can work on a large codebase without sending the whole repository on every request. For a question about a few lines, send a snippet.
 - **Review before applying.** Pipkin saves the original selection, prompt, and result. Compare the returned files with the submitted ZIP or your current workspace, approve changes file by file, and apply them when you’re ready.
 - **Spend tokens deliberately.** Start with one pass. Opt into draft and review passes for harder changes. Text requests keep stable file context ahead of the task to help providers that support prefix caching, and Pipkin records reported token usage.
+
+- **Teach your local models.** Use hosted or local teachers to generate examples, learn from explicitly approved deliveries, train LoRA/QLoRA adapters, and enforce JSON schemas or grammars at inference time.
 
 I built Pipkin after a few tools I’d written turned into a Rube Goldberg machine. I wanted the same workflow in a terminal, browser, and VSCodium. **Parcel** is the otter who carries the ZIP.
 
@@ -29,9 +35,25 @@ Yes, this does involve reading a diff. We appreciate your patience with this leg
 | Give the model project rules or reusable skills | [System instructions and Markdown sources](#system-instructions-and-markdown-sources) |
 | Turn project files into a documentation or research site | [Export an MkDocs site](#export-an-mkdocs-site) |
 | Preview a spreadsheet or edit cells in a copy | [CSV and XLSX spreadsheets](#csv-and-xlsx-spreadsheets) |
+| Train, evaluate or serve a specialised local model | [Model Lab](#model-lab) |
+| Enforce JSON, choices, regex or grammar output | [Output contracts](#output-contracts) |
+| Learn from approved file edits | [Learn from approved deliveries](#learn-from-approved-deliveries) |
 | Connect another tool | [HTTP API](#web-http-api) or [MCP](#mcp) |
 
 From an installed binary, run `pipkin .` for the terminal picker. To open the browser interface, set `LISTEN_URL=http://127.0.0.1:8787` and run `pipkin --web .`. Choose a [provider profile](#switch-between-model-providers) before sending a model request. Workspace files and saved history live locally. The selected provider determines where inference runs.
+
+## What Pipkin provides
+
+| Workspace tools | Model development |
+| --- | --- |
+| Terminal, browser, VSCodium, CLI and MCP | Model Lab CLI, terminal menu and local web dashboard |
+| Selective context, saved conversations and reviewable ZIP deliveries | JSON Schema, choice, regex, grammar and raw-text contracts |
+| Git history, diff approval, conflict checks and backups | Teacher-generated examples, review decisions and dataset registry |
+| Project profiles, Markdown guidance, skills and LangGraph workflows | Local supervised LoRA/QLoRA training, adapter registry and vLLM serving commands |
+| Spreadsheet editing and MkDocs exports | Frozen holdout evaluation, gated promotion and opt-in active model routing |
+| Provider profiles and Langfuse tracing | Aggregate training and evaluation tracing |
+
+The workspace tools do not require a GPU. Model Lab training is a separate, optional host-side workflow. You can use a hosted teacher and a local student, or keep both inference and training on your own infrastructure.
 
 ## Day-to-day workflow
 
@@ -57,7 +79,6 @@ Pipkin reads the locally available upstream ref and falls back to `origin/<curre
 ## Build and install
 
 ```sh
-
 make test
 make   # builds and installs Pipkin and the VSCodium extension
 ```
@@ -67,7 +88,6 @@ make   # builds and installs Pipkin and the VSCodium extension
 Download a Linux or macOS binary from [GitHub Releases](https://github.com/JakeKalstad/pipkin/releases), or install the latest release into `~/.local/bin`:
 
 ```sh
-
 curl -fsSL https://github.com/JakeKalstad/pipkin/releases/latest/download/install.sh | sh
 ```
 
@@ -215,7 +235,6 @@ For the Langfuse stack, use `pipkin_lf` in place of `docker compose` with the sa
 With Pipkin installed and your vLLM server running, create `~/.config/pipkin/config.json` or merge these fields into your existing config:
 
 ```json
-
 {
   "provider": "vllm",
   "base_url": "http://127.0.0.1:8000/v1",
@@ -227,9 +246,213 @@ Use your server’s port and exact served model ID. If it requires authenticatio
 
 Run `pipkin` from your project directory. Select the files you want the model to see, press `p` to send a prompt, and press `r` to review the delivery. In VSCodium, highlight code and run **Pipkin: Ask LLM About Selection** to ask a question without applying any changes.
 
+## Model Lab
+
+Teach a small local model to perform a well-defined task rather than sending every request to a large hosted model. Model Lab is supervised fine-tuning, **not foundation-model pretraining**. Fine-tuning teaches behaviour; constrained decoding enforces output syntax; independent evaluation measures whether the answer is actually useful. None replaces the others.
+
+```mermaid
+flowchart TD
+    A[Define output contract] --> B[Generate or collect examples]
+    B --> C[Review and register dataset]
+    C --> D[Train LoRA or QLoRA adapter]
+    C --> E[Frozen independent holdout]
+    D --> F[Register and serve with vLLM]
+    E --> G[Benchmark base and adapter]
+    F --> G
+    G --> H{Quality gates pass?}
+    H -->|Yes| I[Promote registry selection]
+    H -->|No| C
+    I --> J[Validated inference or Pipkin file edits]
+```
+
+Use the [operator guide](docs/model-lab.md) for detailed security and operational notes. Example contracts and datasets live in [`examples/model-lab/`](examples/model-lab/).
+
+### Model Lab setup
+
+Use separate Python environments for vLLM and training. On a CUDA Linux machine, install the correct CUDA-compatible PyTorch build using the [official selector](https://pytorch.org/get-started/locally/) before installing the remaining dependencies. `make install-model-lab` is a convenience target, not a guarantee of the correct CUDA build.
+
+```sh
+make build
+python3 -m venv .venv-model-lab
+source .venv-model-lab/bin/activate
+# Install CUDA-compatible PyTorch for your driver first.
+pip install -r requirements-model-lab.txt
+export PIPKIN_TRAIN_PYTHON="$PWD/.venv-model-lab/bin/python"
+./pipkin model-lab --help
+./pipkin model-lab validate --schema examples/model-lab/schema.json --data examples/model-lab/examples.jsonl
+```
+
+Press `M` in the TUI to access the numbered menu, or start the web interface:
+
+```sh
+PIPKIN_MODEL_LAB_WEB=1 LISTEN_URL=http://127.0.0.1:8787 ./pipkin --web
+```
+
+The web dashboard has guided forms and an advanced JSON argument array form, runs one subprocess at a time per server, and provides cancellation and a refreshable log tail. Full logs remain under the Pipkin output directory in `model-lab-logs`. Live job status is in memory and does not survive a server restart. Do not expose this unauthenticated administrative UI through a public tunnel or network binding. Web execution is disabled by default and in container mode. The TUI runs commands synchronously. CLI supports advanced options via `COMMAND --help` (except native `export-reviewed`, whose syntax is below). Registry defaults to `~/pipkin/model-lab`, overridden by `PIPKIN_MODEL_LAB_HOME`.
+
+### Output contracts
+
+```sh
+SCHEMA=examples/model-lab/schema.json
+./pipkin model-lab contract --name tickets-v1 --schema "$SCHEMA"
+```
+
+| Output type | Example | Constraint |
+| --- | --- | --- |
+| JSON | `{"category":"bug","urgent":true}` | JSON Schema |
+| Choice | `PASS` | Text enum |
+| Regex | `ABC-1234` | Text pattern |
+| Grammar | `STATUS:OK` | Paired Lark and vLLM grammars |
+| Raw text | A task-specific paragraph | String schema; no decoding constraint required |
+| Pipkin edits | File replacement payload | Bundled edit schema |
+
+Use Draft 2020-12 JSON Schema and JSONL records with `prompt`, optional `system`, and an actual JSON `output` value. Remote references and duplicate system/prompt pairs are rejected. The bundled six examples are plumbing demonstrations, not a production dataset. Raw text uses a string schema with `"x-pipkin-format":"text"`, e.g.:
+
+```json
+{"type":"string","x-pipkin-format":"text","enum":["PASS","FAIL","REVIEW"]}
+```
+
+For regex, use `pattern` (full match; use syntax compatible with Python and the vLLM backend). For grammars, supply both `x-pipkin-grammar` (Lark for local validation) and `x-pipkin-vllm-grammar` (vLLM EBNF). See `examples/model-lab/text-grammar.schema.json`. Ensure both grammars accept the same language; equivalence is not proven automatically. Use `--mode structured` for constrained raw text. The dataset still uses JSONL, but generated output is unquoted raw text.
+
+### Generate, review and register examples
+
+Teachers use explicitly selected OpenAI-compatible Chat Completions endpoints. For a hosted service, add `--api-key-env OPENAI_API_KEY` or another environment variable name; never put credentials in arguments. Review source data before explicitly authorizing transmission. These commands assume the repository root and the variable `SCHEMA` above.
+
+```sh
+./pipkin model-lab generate --schema "$SCHEMA" \
+  --prompts examples/model-lab/prompts.jsonl --output candidates.jsonl \
+  --model YOUR_TEACHER_MODEL --base-url http://127.0.0.1:8000/v1 --confirm-send
+
+./pipkin model-lab synthesize --schema "$SCHEMA" \
+  --task-file examples/model-lab/task.txt --output synthetic.jsonl \
+  --model YOUR_TEACHER_MODEL --base-url http://127.0.0.1:8000/v1 \
+  --count 150 --batch-size 5 --confirm-send
+```
+
+Candidates pass structural validation, not semantic verification. Partial generation retains valid rows and returns nonzero. Inspect/correct candidate JSONL before making its review checklist.
+
+```sh
+./pipkin model-lab review-plan --schema "$SCHEMA" --data synthetic.jsonl --output decisions.json
+# Edit decisions.json: replace each pending with approve or reject.
+./pipkin model-lab review --schema "$SCHEMA" --data synthetic.jsonl \
+  --decisions decisions.json --output approved.jsonl
+./pipkin model-lab dataset --name tickets-v1 --schema "$SCHEMA" --data approved.jsonl --reviewed
+./pipkin model-lab dataset-export --name tickets-v1 --output dataset-v1
+```
+
+Decisions bind to the exact dataset SHA-256 and one-based nonblank record index. The `--reviewed` flag is a human attestation, not proof of correctness. Merge separately reviewed sources with `merge --schema "$SCHEMA" --data a.jsonl --data b.jsonl --output merged.jsonl`; conflicting duplicate labels fail and identical examples deduplicate. Registry names are user-versioned and not overwritten.
+
+### Learn from approved deliveries
+
+Approve and copy/apply every change in a completed review, then deliberately export that delivery:
+
+```sh
+./pipkin model-lab export-reviewed --job /absolute/path/to/job-directory \
+  --output edit-example.jsonl --confirm-export
+./pipkin model-lab validate --schema examples/model-lab/pipkin-edits.schema.json --data edit-example.jsonl
+```
+
+The exporter verifies archive hashes and rejects unreviewed/rejected/unapplied changes, protected paths and nontext data. It reconstructs the prompt from archived inputs, not the current workspace. This is not necessarily the exact original request (project instructions and omitted context may differ). Inspect exported plaintext for secrets, proprietary code and licensing restrictions. There is no silent harvesting. Do not mix incompatible contracts in a dataset.
+
+### Train an adapter
+
+Stop vLLM if sharing one GPU. Use original model weights, not an AWQ checkpoint. Start with 0.6B–1.7B parameters on an 8 GB GPU; rank 8, batch 1, length 1024 and accumulation 8 are conservative defaults, not a VRAM guarantee. QLoRA loads NF4 weights and updates adapters only, with completion-only loss. Overlength examples fail rather than intentionally truncating expected JSON.
+
+```sh
+RUN="$HOME/pipkin/model-lab/runs/tickets-v1"
+./pipkin model-lab train --model Qwen/Qwen3-0.6B \
+  --schema dataset-v1/schema.json --data dataset-v1/examples.jsonl \
+  --output "$RUN" --epochs 3 --rank 8 --max-length 1024
+```
+
+Supply `--holdout-data independent.jsonl` for an independently authored frozen test set; otherwise `--holdout 0.2 --seed 42` makes a deterministic split. Exact prompt overlap is rejected; semantic/near-duplicate leakage still requires review. The holdout is never passed to the trainer. Outputs include schema, manifest, train/holdout data, adapter, tokenizer and checkpoints. Use `--revision` to pin an immutable base checkpoint; the resolved commit is recorded when available. Failed runs cannot register; use a new output directory for retries. Forced termination can leave a manifest marked `training`. Checkpoint resume is not implemented. `--full-precision` disables 4-bit quantization but still trains LoRA in BF16/FP16. An advisory lock prevents concurrent Model Lab training in the same registry; it does not coordinate other GPU workloads.
+
+### Register and serve
+
+```sh
+./pipkin model-lab register --name tickets-v1 --run "$RUN"
+./pipkin model-lab list
+./pipkin model-lab serve-command --name tickets-v1 --max-model-len 2048
+```
+
+Inspect and run the printed shell-quoted command in your vLLM environment. It uses the original base with `--enable-lora`, `--lora-modules`, and the recorded rank. The registry hashes the manifest and adapter contents and references the original run directory instead of copying weights. Keep that directory intact. Check both model IDs using `curl http://127.0.0.1:8000/v1/models`. Keep chat templates and reasoning configuration consistent during training and serving. LoRA support varies by model architecture and vLLM version.
+
+### Benchmark and promote
+
+```sh
+./pipkin model-lab benchmark-promote --name tickets-v1 \
+  --output "$RUN/benchmark-v1" --mode off \
+  --min-examples 30 --min-schema 1 --min-exact 0.9
+```
+
+Evaluates the base and adapter against the identical frozen holdout, writes separate reports, and atomically promotes only if quality meets the absolute gates and is no worse than baseline on schema compliance or exact match. Transport errors, incompatible report metadata, changed artifacts and insufficient holdout size block promotion. Failure leaves the previous active pointer intact. Run unconstrained first so decoding does not mask learning, then compare constrained behavior with `--mode structured` or `--mode json_schema`. Exact match is not a sufficient semantic evaluator for open-ended code/research; independently run task tests or rubrics before deploying. Defaults suit deterministic tasks.
+
+Individual commands:
+
+```sh
+./pipkin model-lab evaluate --model Qwen/Qwen3-0.6B --schema "$RUN/schema.json" \
+  --data "$RUN/holdout.jsonl" --mode off --report baseline.json
+./pipkin model-lab evaluate --model tickets-v1 --schema "$RUN/schema.json" \
+  --data "$RUN/holdout.jsonl" --mode off --report candidate.json
+./pipkin model-lab promote --name tickets-v1 --baseline baseline.json --candidate candidate.json
+```
+
+Evaluation writes a report even when a response violates the contract (nonzero exit). Reports include JSON/contract validity, exact match, errors, mean latency, dataset/contract hashes and endpoint metadata. Raw text has no JSON-validity metric. Non-loopback evaluation requires `--confirm-send`. Reports are trusted local evidence, not signed attestations of remote weights. Promotion updates the registry pointer, not the vLLM server. Roll back by re-promoting an older adapter using its passing saved reports and ensure that adapter is served.
+
+### Use a trained model
+
+```sh
+printf '%s\n' 'Checkout is unavailable for everyone.' > prompt.txt
+./pipkin model-lab infer --schema "$RUN/schema.json" --model active \
+  --prompt-file prompt.txt --mode structured --confirm-send
+```
+
+Active model selection uses the contract hash; inference validates the complete output before printing and rejects incomplete responses. Explicit model IDs also work. For native Pipkin file edits, select the served adapter ID in a vLLM provider profile, or opt in to automatic routing with `PIPKIN_MODEL_LAB_USE_ACTIVE_EDITS=1` after promoting against `examples/model-lab/pipkin-edits.schema.json`. Missing/invalid selection fails closed. The serving endpoint must already have the adapter loaded. Ordinary free prompts and hosted models remain unaffected. Native path validation and review/approval still apply.
+
+`PIPKIN_VLLM_SCHEMA_MODE=json_schema` (default) uses OpenAI-compatible `response_format`; `structured` uses modern `structured_outputs.json`; `guided_json` is legacy; `off` disables constraints. Server errors are not silently downgraded. Arbitrary grammar/text contracts use Model Lab `infer` rather than replacing native file-edit JSON. See [vLLM structured outputs](https://docs.vllm.ai/en/latest/features/structured_outputs/) and [TRL SFT](https://huggingface.co/docs/trl/v0.23.0/en/sft_trainer).
+
+### Model Lab command reference
+
+| Command | Purpose |
+| --- | --- |
+| `contract` | Register a named output contract |
+| `validate` | Validate a JSONL dataset against a contract |
+| `generate` | Label supplied prompts with a teacher model |
+| `synthesize` | Generate candidate prompts and responses from a task description |
+| `review-plan` / `review` | Create a decision checklist and export approved records |
+| `export-reviewed` | Export a fully approved and applied Pipkin delivery |
+| `merge` | Combine compatible datasets and deduplicate examples |
+| `dataset` / `dataset-export` | Register and export a reviewed dataset |
+| `train` | Fine-tune a local adapter |
+| `register` / `list` | Register a completed adapter and inspect the registry |
+| `serve-command` | Print a vLLM serving command |
+| `evaluate` | Write an evaluation report for a served model |
+| `benchmark-promote` / `promote` | Apply evaluation gates and update the active selection |
+| `active` | Inspect the active selection |
+| `infer` | Run validated contract-based inference |
+
+### Model Lab configuration
+
+| Environment variable | Purpose |
+| --- | --- |
+| `PIPKIN_TRAIN_PYTHON` | Python interpreter for Model Lab |
+| `PIPKIN_MODEL_LAB_HOME` | Registry root (default `~/pipkin/model-lab`) |
+| `PIPKIN_MODEL_LAB_WEB=1` | Enable trusted local web execution |
+| `PIPKIN_MODEL_LAB_USE_ACTIVE_EDITS=1` | Opt into routing native vLLM edits to a promoted adapter |
+| `PIPKIN_VLLM_SCHEMA_MODE` | `json_schema`, `structured`, `guided_json` or `off` |
+| `PIPKIN_MODEL_LAB_LANGFUSE=1` | Enable aggregate training/evaluation tracing |
+
+The Model Lab web interface is an administrative interface, not a multi-user training service. Keep it on loopback. Training is host-side; the standard Pipkin Docker image is not a GPU training environment. Registry data and logs are local plaintext: protect them as you would the source code or data they contain.
+
+### Model Lab observability and release checks
+
+Install `langfuse>=3,<4` in the Model Lab Python environment and set `PIPKIN_MODEL_LAB_LANGFUSE=1`, `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` to your instance. Training completion and evaluation emit aggregate spans, without raw prompts or replies. Export failure is nonfatal; verify destination before enabling. This is aggregate tracing, not full Langfuse dataset/experiment management.
+
+Run `make test`, `make test-model-lab`, and `make test-e2e`. Real CUDA training, live vLLM deployment, and Langfuse integration must be checked on the target machine before production use. Model Lab runs with local user privileges; use a dedicated account/workspace when handling untrusted data. No multi-user authentication, distributed GPU scheduler, automatic vLLM reload, or checkpoint resume is provided.
+
 ## End-to-end tests
 
-Run `make test-e2e` on a Unix host with Python 3 and `stty`. The suite exercises the terminal, web, snippet, and MCP entry points with temporary workspaces and local mock providers. No API keys or hosted services are required.
+Run `make test-e2e` on a Unix host with Python 3 and `stty`. The suite exercises the terminal, web, snippet, and MCP entry points with temporary workspaces and local mock providers. No API keys or hosted services are required. For Model Lab, run `make test-model-lab` in a Python environment with its test dependencies installed. GPU training and live serving require separate target-machine checks.
 
 ## Configure
 
@@ -238,7 +461,6 @@ Provider settings live in `~/.config/pipkin/config.json`. Set `PIPKIN_CONFIG` to
 For API keys and optional settings such as the web UI and Langfuse, use a Pipkin environment file.
 
 ```sh
-
 mkdir -p ~/.config/pipkin
 cp -n .env.example ~/.config/pipkin/.env
 chmod 600 ~/.config/pipkin/.env
@@ -373,14 +595,12 @@ For authentication errors, check the selected profile and its `api_key_env`. For
 Set in your `.env`:
 
 ```dotenv
-
 LISTEN_URL=http://127.0.0.1:8787
 ```
 
 Start the standalone web interface:
 
 ```sh
-
 pipkin --web
 ```
 
@@ -433,6 +653,18 @@ For HTTP, use `GET /prompt` for history or `GET /prompt?conversation=ID` for a t
 
 For MCP, call `pipkin_prompt` with an absolute `root`, a `prompt`, and the optional `conversation` ID. Use `pipkin_conversations` with `root` and `action` (`list`, `read`, or `delete`). Read and delete also require `conversation`. HTTP and MCP prompt submissions accept optional `provider_profile`, `system_prompt`, and `instruction_files` (repeated form fields over HTTP, an array over MCP). Send optional context paths as repeated `files` form fields or as `paths` to the MCP `pipkin_prompt` tool.
 
+### Free prompt tools and bundled skills
+
+Open **Instructions → Bundled skills** in the browser, or press `I` in the terminal and open a row marked **(bundled)**. Skills are packaged with Pipkin. Project skills follow the workspace profile by default. Press Space to toggle a bundled skill or Enter to edit it. The web Instructions page offers the same controls. Edits are saved to the workspace at `.agents/skills/<name>/SKILL.md`. Toggles apply to the current workspace and only control guidance. Enable the provider tools separately to give Free Prompt actual tool access.
+
+To give Free Prompt access to web research and hosted Python execution, add this setting to an OpenAI provider profile in **Profiles** (or to the unprofiled defaults). Use a model that supports the tools you select.
+
+```json
+"free_prompt_tools": ["web_search", "code_interpreter"]
+```
+
+With a supported model, the web tool searches public sources and can extract information from pages it can open. The Python tool runs remotely in OpenAI's sandbox. Pipkin includes selected text context in the request, preserves cited source URLs in the reply, and leaves workspace edits to the existing delivery workflow. This integration covers one-off public-source extraction and textual Python results. It does not run a local browser, crawl sites in bulk, or download generated interpreter files. Omit the setting or use an empty list for text-only prompts.
+
 ### Project profiles
 
 Open **Project** in the web UI or press `J` in the TUI. Pipkin checks the workspace root for software manifests and source files. Other project guesses can use recognizable directory names. Ambiguous workspaces use General. The initial profile is recorded in `.pipkin-project.json` on interactive startup, and an explicit selection replaces the guess.
@@ -443,7 +675,8 @@ Open **Project** in the web UI or press `J` in the TUI. Pipkin checks the worksp
 | `software` | Existing software |
 | `software-new` | New software |
 | `research` | Research |
-| `pitch` | Grant, marketing, seed, or sales package |
+| `pitch` | Marketing, seed, or sales package |
+| `grants` | Grant application |
 | `job-search` | Job search |
 
 The selected profile contributes guidance alongside `AGENTS.md` and workspace instructions. Initialisation creates a local Git repository when needed and writes a profile-specific starter README if one is absent. It leaves existing README files intact.
@@ -461,7 +694,7 @@ The HTTP interface uses `GET /project` and URL-encoded `POST /project` with `pro
 
 Highlight a CSV and press `W` to open the grid. Use the arrow keys to move, Enter to edit a cell, and `s` to name and save a new CSV. `v` opens the raw text preview. CSV support uses the Go standard library. Web, CLI, and MCP use the same cell-edit format as XLSX, except `sheet` is optional (use `CSV` if supplied). CSV edits work on existing cells and use scalar values only.
 
-For XLSX, run `make install-xlsx` from the Pipkin source directory. This installs openpyxl in the `xlsx-venv` folder beside Pipkin's config. You can also set `PIPKIN_XLSX_PYTHON` to your own interpreter with openpyxl 3.1 or later. **Workbook** in the web UI previews sheet names, dimensions, and the first 20 rows and 12 columns of up to 20 sheets. To edit, supply a JSON array of cells and a new output path. Pipkin returns the before-and-after values and writes a separate copy. The source stays intact.
+For XLSX, run `make install-xlsx` from the Pipkin source directory. This installs openpyxl in the `xlsx-venv` folder beside Pipkin's config. You can also set `PIPKIN_XLSX_PYTHON` to your own interpreter with openpyxl 3.1 or later. **Spreadsheets** in the web UI (or **Open spreadsheet** in the file picker) provides a workspace file browser and tabular previews of sheet names, dimensions, and the first 20 rows and 12 columns of up to 20 sheets. To edit, queue typed cell changes using the form or supply a JSON array of cells, then save to a new output path. Pipkin returns the before-and-after values and writes a separate copy. The source stays intact.
 
 ```json
 [
@@ -508,6 +741,8 @@ Start with `pipkin --web` and the loopback `LISTEN_URL` shown above. These endpo
 | --- | --- | --- |
 | `GET /` | Optional `hidden=1` | Show the workspace file picker and saved deliveries. |
 | `GET /git` | Optional `path`, `local=1`, `diff=upstream\|working\|commit`, `commit` (full object ID) | Show scoped Git history or a read-only patch. |
+| `GET /model-lab` | — | Show Model Lab controls and current job log. Execution requires local opt-in. |
+| `POST /model-lab` | Form token, `action=run` or `action=cancel`; for a run, `confirm=yes` and guided fields or `args` (JSON argument array). | Run or cancel a local Model Lab subprocess when enabled. Use the dashboard forms for the exact fields. |
 | `GET /help` and `GET /about` | — | Show setup, usage, API and MCP references or application metadata. |
 | `GET /prompt` | Optional `conversation` | Open conversation history or a saved transcript. |
 | `POST /prompt` | `prompt`, optional `conversation`, `provider_profile`, `system_prompt`, repeated `instruction_files` and `files`. To delete, send `action=delete` and `conversation`. | Continue or create a conversation, or delete it. HTML submissions redirect. JSON submissions return the result. |
@@ -593,7 +828,6 @@ Agentic jobs have a 15-minute workflow deadline. If a hosted pass finishes witho
 LangGraph is an optional local runner for agentic jobs. Pipkin starts it for the delivery and retains responsibility for provider calls, packaging, and review. The built-in runner remains the default.
 
 ```sh
-
 python3 -m venv ~/.config/pipkin/langgraph-venv
 ~/.config/pipkin/langgraph-venv/bin/python -m pip install -r requirements-langgraph.txt
 ```
@@ -601,7 +835,6 @@ python3 -m venv ~/.config/pipkin/langgraph-venv
 Add these fields to your existing provider configuration. Use the absolute path to your virtual environment’s Python executable.
 
 ```json
-
 {
   "langgraph_python": "/home/you/.config/pipkin/langgraph-venv/bin/python",
   "agent_profile": "quick",
@@ -675,7 +908,6 @@ Uncomment one provider block in `.env.example`. Set `PIPKIN_PROVIDER`, `PIPKIN_B
 - Archives and sessions default to `~/pipkin/outputs`. Override using `PIPKIN_OUTPUT_DIR`.
 
 ```sh
-
 pipkin --workflow --files-from /tmp/files.json --prompt-file /tmp/prompt.txt .
 pipkin --review ~/pipkin/outputs/jobs/PROJECT/job-ID
 pipkin --git-diff ~/pipkin/outputs/jobs/PROJECT/job-ID
@@ -694,6 +926,7 @@ On wide terminals, the file picker shares the screen with Parcel, recent ZIPs, a
 | `r` / `i` | Review deliveries / import an existing input and result ZIP pair |
 | `g` / `G` / `H` | Git history for a path / repository history / toggle hidden files |
 | `f` / `J` / `I` / `m` | Free prompt history / project profile / instructions / provider profile |
+| `M` | Open Model Lab (capital M) |
 | `W` / `D` / `O` | Work with the highlighted CSV or XLSX / export MkDocs / open the latest output folder |
 | `?` / `q` | Help / quit |
 
@@ -748,15 +981,3 @@ Decisions are stored under each delivery as `decisions.json` and survive closing
 ## Licence
 
 This source code is licensed under the Mozilla Public License 2.0. See [LICENSE](LICENSE).
-
-### Free prompt tools and bundled skills
-
-Open **Instructions → Bundled skills** in the browser, or press `I` in the terminal and open a row marked **(bundled)**. Skills are packaged with Pipkin. Project skills follow the workspace profile by default. Press Space to toggle a bundled skill or Enter to edit it. The web Instructions page offers the same controls. Edits are saved to the workspace at `.agents/skills/<name>/SKILL.md`. Toggles apply to the current workspace and only control guidance. Enable the provider tools separately to give Free Prompt actual tool access.
-
-To give Free Prompt access to web research and hosted Python execution, add this setting to an OpenAI provider profile in **Profiles** (or to the unprofiled defaults). Use a model that supports the tools you select.
-
-```json
-"free_prompt_tools": ["web_search", "code_interpreter"]
-```
-
-With a supported model, the web tool searches public sources and can extract information from pages it can open. The Python tool runs remotely in OpenAI's sandbox. Pipkin includes selected text context in the request, preserves cited source URLs in the reply, and leaves workspace edits to the existing delivery workflow. This integration covers one-off public-source extraction and textual Python results. It does not run a local browser, crawl sites in bulk, or download generated interpreter files. Omit the setting or use an empty list for text-only prompts.

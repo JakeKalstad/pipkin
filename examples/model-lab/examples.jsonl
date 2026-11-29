@@ -1,0 +1,6 @@
+{"prompt":"Classify: Checkout crashes for all customers.","output":{"category":"bug","urgent":true}}
+{"prompt":"Classify: Add dark mode to preferences.","output":{"category":"feature","urgent":false}}
+{"prompt":"Classify: Where is the export button?","output":{"category":"question","urgent":false}}
+{"prompt":"Classify: Typo on the welcome page.","output":{"category":"bug","urgent":false}}
+{"prompt":"Classify: Support CSV export next quarter.","output":{"category":"feature","urgent":false}}
+{"prompt":"Classify: Production requests all fail with 500.","output":{"category":"bug","urgent":true}}

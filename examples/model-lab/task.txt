@@ -1,0 +1,1 @@
+Classify a software support ticket as bug, feature, or question, and flag urgent only when an outage, data loss, security issue, or other significant time-sensitive impact is described. Include ambiguous, terse, multilingual, and realistic edge cases. Avoid actual personal information.
