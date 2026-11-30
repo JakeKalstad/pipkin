@@ -950,16 +950,22 @@ func validateZipStrict(path string) error {
 		return e
 	}
 	defer zr.Close()
+	if len(zr.File) > 10000 {
+		return errors.New("ZIP exceeds 10000 entries")
+	}
 	if len(zr.File) == 0 {
 		return errors.New("empty ZIP")
 	}
 	seen := map[string]bool{}
+	directories := map[string]bool{}
 	var total uint64
 	for _, f := range zr.File {
-		if !safeArchivePath(f.Name, f.FileInfo().IsDir()) || seen[f.Name] {
+		canonical := strings.TrimSuffix(f.Name, "/")
+		if !safeArchivePath(f.Name, f.FileInfo().IsDir()) || seen[canonical] {
 			return fmt.Errorf("unsafe or duplicate ZIP entry %q", f.Name)
 		}
-		seen[f.Name] = true
+		seen[canonical] = true
+		directories[canonical] = f.FileInfo().IsDir()
 		if !f.Mode().IsRegular() && !f.FileInfo().IsDir() {
 			return fmt.Errorf("nonregular archive entry: %s", f.Name)
 		}
@@ -972,6 +978,13 @@ func validateZipStrict(path string) error {
 		total += f.UncompressedSize64
 		if total > 256<<20 {
 			return errors.New("ZIP exceeds 256 MiB uncompressed")
+		}
+	}
+	for entry := range seen {
+		for parent := filepath.Dir(entry); parent != "."; parent = filepath.Dir(parent) {
+			if seen[parent] && !directories[parent] {
+				return fmt.Errorf("ZIP file/directory collision: %s", parent)
+			}
 		}
 	}
 	return nil
@@ -999,6 +1012,9 @@ func safeArchivePath(name string, directory bool) bool {
 }
 
 func readArchive(path string) (map[string][]byte, error) {
+	if err := validateZipStrict(path); err != nil {
+		return nil, err
+	}
 	z, e := zip.OpenReader(path)
 	if e != nil {
 		return nil, e
@@ -1152,20 +1168,14 @@ func workflowReview(dir string) (ReviewResult, error) {
 		entry := ReviewFile{Path: p, Status: status, ExpectedSHA: job.Files[p]}
 		if hadOld {
 			dest := filepath.Join(beforeDir, filepath.FromSlash(p))
-			if e = os.MkdirAll(filepath.Dir(dest), 0700); e != nil {
-				return out, e
-			}
-			if e = os.WriteFile(dest, old, 0600); e != nil {
+			if e := writePrivateSnapshot(dir, dest, old); e != nil {
 				return out, e
 			}
 			entry.Before = dest
 		}
 		if hadCur {
 			dest := filepath.Join(afterDir, filepath.FromSlash(p))
-			if e = os.MkdirAll(filepath.Dir(dest), 0700); e != nil {
-				return out, e
-			}
-			if e = os.WriteFile(dest, cur, 0600); e != nil {
+			if e := writePrivateSnapshot(dir, dest, cur); e != nil {
 				return out, e
 			}
 			entry.After = dest
@@ -1190,10 +1200,7 @@ func workflowReview(dir string) (ReviewResult, error) {
 				entry.WorkspaceStatus = "matches_proposal"
 			}
 			currentFile := filepath.Join(currentDir, filepath.FromSlash(p))
-			if e = os.MkdirAll(filepath.Dir(currentFile), 0700); e != nil {
-				return out, e
-			}
-			if e = os.WriteFile(currentFile, current, 0600); e != nil {
+			if e := writePrivateSnapshot(dir, currentFile, current); e != nil {
 				return out, e
 			}
 			entry.Current = currentFile
@@ -1242,19 +1249,13 @@ func gitDiff(dir string) error {
 	for _, f := range review.Files {
 		if f.Before == "" {
 			p := filepath.Join(beforeDir, filepath.FromSlash(f.Path))
-			if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
-				return err
-			}
-			if err := os.WriteFile(p, nil, 0600); err != nil {
+			if err := writePrivateSnapshot(dir, p, nil); err != nil {
 				return err
 			}
 		}
 		if f.After == "" {
 			p := filepath.Join(afterDir, filepath.FromSlash(f.Path))
-			if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
-				return err
-			}
-			if err := os.WriteFile(p, nil, 0600); err != nil {
+			if err := writePrivateSnapshot(dir, p, nil); err != nil {
 				return err
 			}
 		}

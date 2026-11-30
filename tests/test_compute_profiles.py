@@ -32,6 +32,23 @@ class ComputeProfiles(unittest.TestCase):
             with self.assertRaises(FileExistsError): self.invoke(*args)
             self.assertEqual(remote.call_count,3)
         record=json.loads(next(k.compute_root().glob('job-*.json')).read_text()); self.assertEqual(record['status'],'submitted'); self.assertEqual(record['namespace'],'demo-ns')
+    def test_remote_identity_bound_to_submission(self):
+        from types import SimpleNamespace
+        self.profile()
+        with patch.object(k,'kubectl') as remote:
+            self.invoke('--profile','demo','train','--name','example','--demo-dir',str(DEMO),'--confirm-submit')
+            record=json.loads(next(k.compute_root().glob('job-*.json')).read_text())
+            for call in remote.call_args_list:
+                self.assertEqual(call.kwargs['data']['metadata']['annotations']['pipkin.dev/run-id'],record['run_id'])
+        a=SimpleNamespace(context='gpu-context',namespace='demo-ns',name='pipkin-example')
+        replacement={'metadata':{'labels':k.LABEL,'annotations':{'pipkin.dev/run-id':'different'}}}
+        with patch.object(k,'kubectl',return_value=json.dumps(replacement)):
+            with self.assertRaisesRegex(ValueError,'identity differs'):
+                k.owned(a,'job',a.name)
+        replacement['metadata']['annotations']['pipkin.dev/run-id']=record['run_id']
+        with patch.object(k,'kubectl',return_value=json.dumps(replacement)):
+            self.assertEqual(k.owned(a,'job',a.name),replacement)
+
     def test_s3_plan_and_upload(self):
         self.profile('--s3-uri','s3://demo-bucket/runs','--s3-endpoint','http://localhost:9000','--s3-pod-endpoint','http://minio:9000','--s3-secret','s3-credentials')
         args=('--profile','demo','train','--name','example','--demo-dir',str(DEMO))

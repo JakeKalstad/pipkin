@@ -16,6 +16,9 @@ Enable **Model Lab**, turn recurring tasks into reusable output contracts and re
 
 [**Quickstart**](QUICKSTART.md) · [Model Lab guide](docs/model-lab.md) · [Ticket triage demo](examples/model-lab/ticket-demo/README.md) · [Kubernetes guide](docs/kubernetes.md) · [Distributed training](docs/distributed-training.md) · [Releases](https://github.com/JakeKalstad/pipkin/releases)
 
+
+**Safety and recovery:** See the [hardening and interrupted-apply recovery guide](docs/hardening.md) for concurrent review protection, archive validation and recovery procedures.
+
 ## Develop locally
 
 ```sh

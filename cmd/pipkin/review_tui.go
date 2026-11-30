@@ -27,6 +27,7 @@ const (
 type reviewDecisions struct {
 	Decisions map[string]string `json:"decisions"`
 	Applied   map[string]bool   `json:"applied,omitempty"`
+	Revision  uint64            `json:"revision,omitempty"`
 }
 
 func loadDecisions(dir string) (reviewDecisions, error) {
@@ -50,27 +51,37 @@ func loadDecisions(dir string) (reviewDecisions, error) {
 	return d, nil
 }
 func saveDecisions(dir string, d reviewDecisions) error {
-	b, err := json.MarshalIndent(d, "", "  ")
+	unlock, err := lockDirectory(dir)
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".pipkin-decisions-*")
+	defer unlock()
+	return saveDecisionsLocked(dir, &d)
+}
+func saveDecisionsLocked(dir string, d *reviewDecisions) error {
+	current, err := loadDecisions(dir)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	if err = tmp.Chmod(0600); err != nil {
-		tmp.Close()
+	if current.Revision != d.Revision {
+		return errors.New("review decisions changed in another session; reload review")
+	}
+	for path, applied := range current.Applied {
+		if applied && (!d.Applied[path] || d.Decisions[path] != current.Decisions[path]) {
+			return fmt.Errorf("cannot change applied decision: %s", path)
+		}
+	}
+	next := *d
+	next.Revision++
+	b, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
 		return err
 	}
-	if _, err = tmp.Write(b); err != nil {
-		tmp.Close()
+	if err = atomicFile(filepath.Join(dir, "decisions.json"), b, 0600); err != nil {
 		return err
 	}
-	if err = tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, "decisions.json"))
+	d.Revision = next.Revision
+	return nil
 }
 func reviewableFiles(review ReviewResult) []ReviewFile {
 	out := make([]ReviewFile, 0, len(review.Files))
@@ -417,6 +428,9 @@ func runReviewScreen(r *bufio.Reader, dir string) error {
 				n, e := copyApprovedChanges(dir, files, &decisions)
 				if e != nil {
 					message = "COPY FAILED: " + e.Error()
+					if refreshed, err := loadDecisions(dir); err == nil {
+						decisions = refreshed
+					}
 				} else {
 					message = fmt.Sprintf("Copied %d files. Run git diff to review your working tree.", n)
 				}
@@ -472,24 +486,54 @@ func runReviewScreen(r *bufio.Reader, dir string) error {
 			}
 			scroll = 0
 		case "o":
+			if decisions.Applied[f.Path] {
+				continue
+			}
 			decisions.Decisions[f.Path] = decisionApproved
 			err = saveDecisions(dir, decisions)
+			if refreshed, e := loadDecisions(dir); e == nil {
+				decisions = refreshed
+			}
 		case "x":
+			if decisions.Applied[f.Path] {
+				continue
+			}
 			decisions.Decisions[f.Path] = decisionRejected
 			err = saveDecisions(dir, decisions)
+			if refreshed, e := loadDecisions(dir); e == nil {
+				decisions = refreshed
+			}
 		case "u":
+			if decisions.Applied[f.Path] {
+				continue
+			}
 			delete(decisions.Decisions, f.Path)
 			err = saveDecisions(dir, decisions)
+			if refreshed, e := loadDecisions(dir); e == nil {
+				decisions = refreshed
+			}
 		case "A":
 			for _, item := range files {
+				if decisions.Applied[item.Path] {
+					continue
+				}
 				decisions.Decisions[item.Path] = decisionApproved
 			}
 			err = saveDecisions(dir, decisions)
+			if refreshed, e := loadDecisions(dir); e == nil {
+				decisions = refreshed
+			}
 		case "X":
 			for _, item := range files {
+				if decisions.Applied[item.Path] {
+					continue
+				}
 				decisions.Decisions[item.Path] = decisionRejected
 			}
 			err = saveDecisions(dir, decisions)
+			if refreshed, e := loadDecisions(dir); e == nil {
+				decisions = refreshed
+			}
 		case "c":
 			if pending > 0 {
 				message = fmt.Sprintf("Review the remaining %d pending files (OK or reject) before copying.", pending)
@@ -575,6 +619,26 @@ func showPager(r *bufio.Reader, title string, lines []string, toggle func() []st
 // Validate every destination before writing anything. Backups stay in the job
 // directory, and a failed application attempts to restore earlier writes.
 func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (int, error) {
+	unlock, err := lockDirectory(dir)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+	current, err := loadDecisions(dir)
+	if err != nil {
+		return 0, err
+	}
+	if current.Revision != d.Revision {
+		return 0, errors.New("review decisions changed in another session; reload review")
+	}
+
+	marker := filepath.Join(dir, "apply-pending.json")
+	if _, e := os.Lstat(marker); e == nil {
+		return 0, fmt.Errorf("interrupted apply detected: inspect %s and backups before retrying", marker)
+	} else if !errors.Is(e, os.ErrNotExist) {
+		return 0, e
+	}
+
 	b, err := os.ReadFile(filepath.Join(dir, "job.json"))
 	if err != nil {
 		return 0, err
@@ -587,6 +651,11 @@ func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (in
 	if err != nil {
 		return 0, err
 	}
+	unlockRoot, err := lockDirectory(root)
+	if err != nil {
+		return 0, err
+	}
+	defer unlockRoot()
 	type plan struct {
 		f        ReviewFile
 		target   string
@@ -688,9 +757,6 @@ func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (in
 		return 0, nil
 	}
 	backupDir := filepath.Join(dir, "backups", time.Now().UTC().Format("20060102T150405.000000000"))
-	if err = os.MkdirAll(backupDir, 0700); err != nil {
-		return 0, err
-	}
 	defer func() {
 		for _, p := range plans {
 			if p.stage != "" {
@@ -703,10 +769,7 @@ func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (in
 		p := &plans[i]
 		if p.existed {
 			dst := filepath.Join(backupDir, filepath.FromSlash(p.f.Path))
-			if err = os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
-				return 0, err
-			}
-			if err = os.WriteFile(dst, p.original, 0600); err != nil {
+			if err = writePrivateSnapshot(dir, dst, p.original); err != nil {
 				return 0, err
 			}
 		}
@@ -733,6 +796,19 @@ func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (in
 		}
 	}
 
+	// Record intent before changing the working tree. If interrupted, require
+	// human reconciliation rather than guessing which files were committed.
+	paths := make([]string, 0, len(plans))
+	for _, p := range plans {
+		paths = append(paths, p.f.Path)
+	}
+	intent, e := json.MarshalIndent(map[string]any{"backup_dir": backupDir, "workspace": root, "paths": paths, "decision_revision": d.Revision}, "", "  ")
+	if e != nil {
+		return 0, e
+	}
+	if e = atomicFile(marker, intent, 0600); e != nil {
+		return 0, e
+	}
 	applied := 0
 	for _, p := range plans {
 		if p.existed {
@@ -756,12 +832,40 @@ func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (in
 		applied++
 	}
 	if err != nil {
+		rollbackOK := true
 		for i := applied - 1; i >= 0; i-- {
 			p := plans[i]
-			if p.existed {
-				_ = os.WriteFile(p.target, p.original, p.mode)
+			current, readErr := readSafeWorkspaceFile(root, p.f.Path)
+			var rollbackErr error
+			if p.f.Status == "deleted" {
+				if !errors.Is(readErr, os.ErrNotExist) {
+					rollbackErr = errors.New("destination recreated")
+				} else {
+					f, e := os.OpenFile(p.target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, p.mode)
+					if e == nil {
+						_, e = f.Write(p.original)
+						closeErr := f.Close()
+						if e == nil {
+							e = closeErr
+						}
+					}
+					rollbackErr = e
+				}
+			} else if readErr != nil || !bytes.Equal(current, p.contents) {
+				rollbackErr = errors.New("destination changed after apply")
+			} else if p.existed {
+				rollbackErr = atomicFile(p.target, p.original, p.mode)
 			} else {
-				_ = os.Remove(p.target)
+				rollbackErr = os.Remove(p.target)
+			}
+			if rollbackErr != nil {
+				rollbackOK = false
+				err = errors.Join(err, fmt.Errorf("rollback incomplete for %s: %w", p.f.Path, rollbackErr))
+			}
+		}
+		if rollbackOK {
+			if e := os.Remove(marker); e != nil {
+				err = errors.Join(err, e)
 			}
 		}
 		return 0, fmt.Errorf("copy failed (rollback attempted; backups at %s): %w", backupDir, err)
@@ -769,8 +873,11 @@ func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (in
 	for _, p := range plans {
 		d.Applied[p.f.Path] = true
 	}
-	if err = saveDecisions(dir, *d); err != nil {
+	if err = saveDecisionsLocked(dir, d); err != nil {
 		return applied, fmt.Errorf("files copied but decisions could not be saved: %w", err)
+	}
+	if err = os.Remove(marker); err != nil {
+		return applied, fmt.Errorf("copy recorded but apply marker could not be removed: %w", err)
 	}
 	return applied, nil
 }

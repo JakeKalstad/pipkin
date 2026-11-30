@@ -92,6 +92,7 @@ type webPage struct {
 	AgentRunner                                  string
 	Approved, Rejected, Pending, Applied         int
 	ReadyToCopy                                  int
+	ReviewRevision                               uint64
 	Provider, Model, ActiveProvider, Stage       string
 	Providers                                    []webProvider
 	Progress                                     workflowEvent
@@ -884,6 +885,7 @@ func webHandlerForRoot(root string) http.Handler {
 			render(w, page)
 			return
 		}
+		page.ReviewRevision = decisions.Revision
 		for index, f := range reviewableFiles(rv) {
 			decision := decisions.Decisions[f.Path]
 			switch decision {
@@ -923,6 +925,10 @@ func webHandlerForRoot(root string) http.Handler {
 		d, err := loadDecisions(dir)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
+			return
+		}
+		if revision := r.PostForm.Get("revision"); revision != "" && revision != fmt.Sprint(d.Revision) {
+			http.Error(w, "Review changed; reload before deciding", 409)
 			return
 		}
 		action := r.PostForm.Get("action")
@@ -993,6 +999,10 @@ func webHandlerForRoot(root string) http.Handler {
 		d, err := loadDecisions(dir)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
+			return
+		}
+		if revision := r.PostForm.Get("revision"); revision != "" && revision != fmt.Sprint(d.Revision) {
+			http.Error(w, "Review changed; reload before copying", 409)
 			return
 		}
 		for _, f := range files {

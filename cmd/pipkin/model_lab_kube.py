@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import hashlib
+import fcntl
 import uuid
 from urllib.parse import urlsplit
 from datetime import datetime, timezone
@@ -45,7 +46,17 @@ def owned(a, kind, n):
     item = json.loads(kubectl(a, 'get', kind, n, '-o', 'json', capture=True))
     if item['metadata'].get('labels', {}).get('app.kubernetes.io/managed-by') != LABEL['app.kubernetes.io/managed-by']:
         raise ValueError('refusing to operate on a resource not managed by Pipkin')
+    verify_run_identity(a, item)
     return item
+
+
+def verify_run_identity(a, item):
+    if a is None: return
+    record = job_path(a)
+    if not record.exists(): return
+    run_id = json.loads(record.read_text()).get('run_id')
+    if run_id and item.get('metadata', {}).get('annotations', {}).get('pipkin.dev/run-id') != run_id:
+        raise ValueError('remote resource identity differs from saved run; refusing operation')
 
 
 def podspec(container, volumes, restart='Never', options=None):
@@ -156,6 +167,7 @@ def require_stopped_training(a):
     j = json.loads(raw)
     if j['metadata'].get('labels', {}).get('app.kubernetes.io/managed-by') != LABEL['app.kubernetes.io/managed-by']:
         raise ValueError('refusing cleanup while an unmanaged Job exists')
+    verify_run_identity(a, j)
     if not job_terminal(j):
         raise ValueError('training is still active; wait for completion or cancel it first')
 
@@ -170,7 +182,10 @@ def serving(a):
 
 
 def create(a, items):
+    record = job_path(a)
+    run_id = json.loads(record.read_text()).get('run_id') if record.exists() else None
     for item in items:
+        if run_id: item['metadata'].setdefault('annotations', {})['pipkin.dev/run-id'] = run_id
         kubectl(a,'create','-f','-',data=item)
 
 
@@ -202,12 +217,15 @@ def job_path(a):
 
 def record_job(a, status, exclusive=False, **extra):
     path=job_path(a)
-    value=json.loads(path.read_text()) if path.exists() else {}
-    value.update(context=a.context, namespace=a.namespace, name=a.name.removeprefix('pipkin-'), status=status, updated=datetime.now(timezone.utc).isoformat())
-    if getattr(a,"profile",None): value["profile"]=a.profile
-    value.update(extra)
-    if getattr(a,'s3_run',None): value.update(s3_run=a.s3_run,s3_endpoint=a.s3_endpoint)
-    write_record(path,value,exclusive)
+    # Serialize read/modify/write across local CLI, TUI and web processes.
+    with open(path.with_suffix('.lock'), 'a', opener=lambda p, flags: os.open(p, flags, 0o600)) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        value=json.loads(path.read_text()) if path.exists() else {}
+        value.update(context=a.context, namespace=a.namespace, name=a.name.removeprefix('pipkin-'), status=status, updated=datetime.now(timezone.utc).isoformat())
+        if getattr(a,"profile",None): value["profile"]=a.profile
+        value.update(extra)
+        if getattr(a,'s3_run',None): value.update(s3_run=a.s3_run,s3_endpoint=a.s3_endpoint)
+        write_record(path,value,exclusive)
 
 
 def digest(path):
@@ -388,7 +406,7 @@ def main():
         if not a.confirm_submit:
             print(f'Plan: {a.context}/{a.namespace}: create PVC ({a.storage}) and {a.nodes}-node Job ({a.gpus} GPUs/node, {a.parallelism}) {n}. Inputs via '+(a.s3_uri if a.s3_uri else 'namespace Secret')+'. Add --confirm-submit to proceed.'); return
         if job_path(a).exists(): raise FileExistsError('job name already has a local record; choose a fresh name')
-        record_job(a,'submitting',exclusive=True,gpus=a.gpus*a.nodes,nodes=a.nodes,parallelism=a.parallelism)
+        record_job(a,'submitting',exclusive=True,run_id=uuid.uuid4().hex,gpus=a.gpus*a.nodes,nodes=a.nodes,parallelism=a.parallelism)
         try:
             if a.s3_uri: stage_s3(a)
             create(a,items)
@@ -409,14 +427,15 @@ def main():
         create(a,serving(a)); record_job(a,'succeeded',serving='submitted'); return
     if a.action=='status':
         j=owned(a,'job',n); status=j.get('status',{}); current=json.loads(job_path(a).read_text()) if job_path(a).exists() else {}
-        record_job(a,'succeeded' if job_succeeded(j) else 'failed' if any(c.get('type')=='Failed' and c.get('status')=='True' for c in status.get('conditions',[])) else 'running or pending')
+        training_status='succeeded' if job_succeeded(j) else 'failed' if any(c.get('type')=='Failed' and c.get('status')=='True' for c in status.get('conditions',[])) else 'running or pending'
+        record_job(a,training_status)
         kubectl(a,'describe','job',n)
         if current.get('serving') and current['serving']!='stopped':
             try:
                 d=owned(a,'deployment',n+'-serve')
-                record_job(a,'succeeded',serving='ready' if d.get('status',{}).get('readyReplicas',0)>0 else 'pending')
+                record_job(a,training_status,serving='ready' if d.get('status',{}).get('readyReplicas',0)>0 else 'pending')
             except subprocess.CalledProcessError:
-                record_job(a,'succeeded',serving='unknown — inspect deployment')
+                record_job(a,training_status,serving='unknown — inspect deployment')
     elif a.action=='logs':
         j=owned(a,'job',n)
         if j['spec'].get('completionMode')=='Indexed': kubectl(a,'logs','-l','pipkin-training-run='+n,'--all-containers=true','--prefix=true','--tail=-1',*(['-f','--max-log-requests=64'] if a.follow else []))

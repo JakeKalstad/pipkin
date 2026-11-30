@@ -317,10 +317,11 @@ func (a *App) selectedFiles() ([]*Node, error) {
 	return out, walk(a.root)
 }
 func writeZip(root string, files []*Node, dest string) error {
-	f, e := os.Create(dest)
+	f, e := os.CreateTemp(filepath.Dir(dest), ".pipkin-zip-*")
 	if e != nil {
 		return e
 	}
+	defer os.Remove(f.Name())
 	w := zip.NewWriter(f)
 	for _, n := range files {
 		if !safeRel(n.rel) || !hiddenPathAllowed(filepath.Clean(n.rel), n.includeHidden) {
@@ -360,7 +361,14 @@ func writeZip(root string, files []*Node, dest string) error {
 		f.Close()
 		return e
 	}
-	return f.Close()
+	if e = f.Sync(); e != nil {
+		f.Close()
+		return e
+	}
+	if e = f.Close(); e != nil {
+		return e
+	}
+	return os.Rename(f.Name(), dest)
 }
 func readKey(r *bufio.Reader) string {
 	b, _, e := r.ReadRune()

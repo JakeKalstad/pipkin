@@ -88,6 +88,15 @@ func TestWebDecisionsAndCopy(t *testing.T) {
 			t.Fatalf("decision status %d", code)
 		}
 	}
+	if !strings.Contains(w.Body.String(), `name="revision" value="0"`) {
+		t.Fatal("missing form revision")
+	}
+	if code := post("/decision", url.Values{"job": {"sample/job-test"}, "path": {"main.go"}, "action": {"reject"}, "revision": {"0"}}); code != 409 {
+		t.Fatalf("stale decision: %d", code)
+	}
+	if code := post("/copy", url.Values{"job": {"sample/job-test"}, "confirm": {"COPY"}, "revision": {"0"}}); code != 409 {
+		t.Fatalf("stale copy: %d", code)
+	}
 	if code := post("/copy", url.Values{"job": {"sample/job-test"}, "confirm": {"COPY"}}); code != 303 {
 		t.Fatalf("copy status %d", code)
 	}
