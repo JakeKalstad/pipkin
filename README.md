@@ -984,13 +984,13 @@ Example arguments to `pipkin_submit` with custom guidance:
 ## Troubleshooting deliveries
 
 - **Wrong model or provider in the TUI** means Pipkin loaded different settings than you expected. `make` installs the binary and extension. Provider settings are read from `PIPKIN_CONFIG` or `~/.config/pipkin/config.json` at startup. For named profiles, check `pipkin --provider-profiles`. Without a named profile, `PIPKIN_MODEL` and then `OPENAI_MODEL` take precedence over the configured model. Use an API model ID supported by the selected provider and restart Pipkin after editing the settings.
-- **A selected file is missing from the model context** can occur with any text provider. Pipkin sends a text subset of the selected ZIP, limited to 50,000 bytes per file and `max_context_bytes` total (160,000 by default). Omitted paths are listed in the web review and in the delivery's `job.json` under `context_omitted`. Select only the files relevant to the task, or use `openai-archive` to send the selected ZIP as an attachment.
+- **A selected file is missing from the model context** can occur with any text provider. Pipkin sends a text subset of the selected ZIP, limited to 50,000 bytes per file within `max_context_bytes` (160,000 by default, including request instructions and headings). Omitted paths are listed in the web review and in the delivery's `job.json` under `context_omitted`. Select only the files relevant to the task, or use `openai-archive` to send the selected ZIP as an attachment.
 - **Provider returned identical files** means the result ZIP has the same paths and file contents as the selection you sent. Check that the selection includes the files your prompt asks to change and state the expected edit explicitly. For agentic jobs, compare the saved `input.zip`, `draft.zip`, and `result.zip` to see which pass returned the unchanged files.
 - **Langfuse** requires a base URL and the project’s public and secret keys. Set `LANGFUSE_BASE_URL` in your Pipkin `.env`, or set `langfuse_url` in the provider config. Pipkin reports export status after the delivery in the TUI, the web review page, and `job.json`. Traces contain workflow metadata and usage by default. See **Model context and usage** for the text capture option.
 
 ## Agentic mode
 
-Agentic mode is opt-in. With the `openai` provider pointed at OpenAI’s API, Pipkin uses the hosted code interpreter for two passes. The first produces a draft and the second compares it against the original ZIP, checks the requirements, and refines it. Both passes can run focused checks in the hosted interpreter. Existing `openai-archive` configs still use the hosted archive workflow for both standard and agentic requests.
+Agentic mode is opt-in. With the `openai` provider pointed at OpenAI’s API, Pipkin uses the hosted code interpreter for two passes. The first returns a sparse draft; the second sees the original archive plus a sparse overlay of the candidate, checks the requirements, and returns only incremental corrections. Go reconstructs the complete review archive locally. Both passes can run focused checks in the hosted interpreter. Existing `openai-archive` configs still use the hosted archive workflow for both standard and agentic requests.
 
 vLLM, Grok, Claude, DigitalOcean, and custom OpenAI-compatible endpoints use text requests for agentic mode. The built-in runner uses two passes. The first implements a draft and the second reads the draft and original task to propose corrections. The text context limits apply to both passes. Neither text pass executes project code. In either mode, you approve the final diff before Pipkin copies files into your project.
 
@@ -1001,7 +1001,7 @@ vLLM, Grok, Claude, DigitalOcean, and custom OpenAI-compatible endpoints use tex
 | CLI | Add `--agentic` to a `--workflow` command. |
 | MCP | Pass `"agentic": true` to `pipkin_submit`. |
 
-Agentic jobs have a 15-minute workflow deadline. If a hosted pass finishes without a generated ZIP, Pipkin switches to text edits for the rest of that delivery. The text context limits apply and the extra request can incur additional API usage. Hosted jobs accept ZIP, TAR, or gzip-compressed TAR results. Pipkin converts TAR results to ZIP before review. Pipkin saves the intermediate archive as `draft.zip` and totals reported token usage across all passes. A failed review leaves the job failed. The final ZIP uses the same approval workflow as other submissions.
+Agentic jobs have a 15-minute workflow deadline. If a hosted pass finishes without a generated ZIP, Pipkin switches to text edits for the rest of that delivery. The text context limits apply and the extra request can incur additional API usage. Hosted jobs prefer the versioned sparse ZIP protocol. Legacy ZIP/TAR results are accepted as overlays: absent paths remain unchanged, and deletions require the sparse manifest. Pipkin reconstructs and saves full local candidates, including `draft.zip`, and totals reported token usage across all passes. A failed review leaves the job failed and checkpoints the last verified candidate for explicit local recovery. The final ZIP uses the same approval workflow as other submissions.
 
 ### LangGraph profiles
 
@@ -1039,7 +1039,7 @@ pipkin --agent-profile focused
 pipkin --agent-profile thorough
 ```
 
-**Focused** runs a draft and one review with up to 4 KiB of original-file references for text models. **Thorough** allows two reviews and up to 8 KiB of references. A no-change review ends remaining model calls. The actual reference allowance is also capped at one eighth of the text context budget. Pipkin sends original versions of changed text files that fit within that allowance. Hosted review can compare the full original and candidate archives.
+**Focused** runs a draft and one review with up to 4 KiB of original-file references for text models. **Thorough** allows two reviews and up to 8 KiB of references. A no-change review ends remaining model calls. The actual reference allowance is also capped at one eighth of the text context budget. Pipkin sends original versions of changed text files that fit within that allowance. Hosted review can compare the original archive and candidate overlay without materialising two complete file trees.
 
 ### Project defaults
 
@@ -1073,7 +1073,22 @@ The terminal reviewer shows a single-line preview of the original prompt. In the
 
 Text submissions sort the selected paths and place file contents before the task. Repeating a request against unchanged files gives prefix-caching providers the same starting context. Actual cache hits depend on the provider, model, request size, and cache availability. Pipkin records the provider’s input, output, and cached token counts in `job.json` and reports them to Langfuse when configured. Every model request gets its own generation span when Langfuse is configured. Saved deliveries group draft, review, fallback, and standard calls under one workflow trace. VSCodium selection requests use `pipkin-snippet`. Direct CLI calls also export a generation span. Each span records provider, model, timing, outcome, and token counts when the provider supplies them. Content capture is off by default. Set `PIPKIN_LANGFUSE_CAPTURE_IO=1` in your Pipkin `.env` and restart to populate generation **Input** and **Output** in Langfuse. Text requests can include selected source code and file replacements. Each field is limited to roughly 64 KiB. Hosted archive requests capture instructions and assistant text (or an artifact summary); archive bytes and authentication headers are excluded.
 
-Hosted agentic runs reuse the original upload within a delivery and upload only the current draft for each subsequent review. A review that returns identical file contents and paths ends further model calls, even if the selected profile allows more passes. Review the resulting diff before applying it.
+Hosted agentic runs reuse the original upload within a delivery and upload only the cumulative changed members and explicit deletions for each subsequent review. Ordinary convergent profiles may skip further redundant review passes; specialised project profiles and explicit verification stages retain their configured checks. Review the resulting diff before applying it.
+
+### Cost and efficiency controls
+
+- Use Standard mode for focused requests; use `--agent-profile builtin --agentic` for one draft and one review, or specialised project profiles when deeper verification is warranted.
+- Select source files, not generated site output, dependency trees, binaries, or compressed sitemaps unless they are relevant. Pipkin does not silently exclude a directory named `public`, because it may contain source assets.
+- `max_context_bytes` budgets the actual text instructions, task, file headings and contents (not a model-specific token estimate). A text review refuses to call the model if changed candidate files cannot fit. `max_output_tokens` is sent using the provider's appropriate output limit when configured; compatible third-party endpoints must support their respective parameter.
+- Hosted text providers support compact exact-match replacements for existing files. Set `PIPKIN_TEXT_PATCHES=0` to use the original full-file edit format. The vLLM and Model Lab contract remains unchanged.
+- Expand **Archive transfer and efficiency** in a web review, or inspect `archive_passes` in `job.json`. Archive byte counts are separate from reported token usage; smaller archives do not imply proportional token savings.
+- If the hosted interpreter exceeds its file limit, do not resubmit an already successful draft just to retrieve it. The failed delivery's error includes a recovery command:
+
+```sh
+pipkin --recover-candidate /absolute/path/to/failed/job --confirm-recovery
+```
+
+Recovery creates a new local review of the checksum-verified candidate without another provider call or automatic application. It records that agentic review did not complete. See [archive efficiency and recovery](docs/archive-efficiency.md).
 
 ## Provider settings in .env
 

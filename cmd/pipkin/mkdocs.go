@@ -66,7 +66,7 @@ func exportMkDocs(ctx context.Context, root string, files []*Node, prompt string
 	if err != nil {
 		return result, err
 	}
-	contextText, _, err := selectedTextContext(source, cfg.MaxContextBytes-len(cfg.instructionText), &result.Omitted)
+	contextText, _, err := selectedTextContext(source, cfg.MaxContextBytes-len(cfg.withInstructions(mkdocsInstructions))-len(prompt)-len("SELECTED FILES:\n\nDOCUMENTATION BRIEF:\n"), &result.Omitted)
 	source.Close()
 	if err != nil {
 		return result, err

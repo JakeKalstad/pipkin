@@ -326,6 +326,14 @@ func runReviewScreen(r *bufio.Reader, dir string) error {
 	focusDiff := false
 	confirm := false
 	message := "Review each change before copying."
+	warning := ""
+	if data, e := os.ReadFile(filepath.Join(dir, "job.json")); e == nil {
+		var job WorkflowJob
+		if json.Unmarshal(data, &job) == nil && job.ReviewWarning != "" {
+			warning = " RECOVERED CANDIDATE — agentic review incomplete; inspect manually."
+		}
+	}
+
 	for {
 		h, w := size()
 		if idx >= len(files) {
@@ -348,6 +356,9 @@ func runReviewScreen(r *bufio.Reader, dir string) error {
 		if promptLabel != "" {
 			height--
 		}
+		if warning != "" {
+			height--
+		}
 		if !split {
 			height = max(1, height-2)
 		}
@@ -361,6 +372,9 @@ func runReviewScreen(r *bufio.Reader, dir string) error {
 		}
 		if promptLabel != "" {
 			header = append(header, trunc(promptLabel, w))
+		}
+		if warning != "" {
+			header = append(header, trunc(warning, w))
 		}
 		header = append(header, strings.Repeat("─", w))
 		var buffer []string

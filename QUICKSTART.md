@@ -156,7 +156,7 @@ printf 'Replace the greeting with Hello, otter!\n' > "$PIPKIN_QUICKSTART_DIR/tas
   "$PIPKIN_QUICKSTART_DIR/workspace"
 ```
 
-Inspect the saved delivery and its intermediate draft before applying. `focused` requests a draft and one review; `thorough` allows two reviews; project-specific graphs may use additional planning/auditing calls. Select `builtin` to remove the Python runner dependency. Hosted calls cost tokens per stage. Text-only reviews do not execute project tests.
+Inspect the saved delivery and its intermediate draft before applying. `focused` requests a draft and one review; `thorough` allows two reviews; project-specific graphs may use additional planning/auditing calls. Select `builtin` to remove the Python runner dependency. Hosted calls cost tokens per stage. The archive workflow returns sparse changes and reuses the original upload; text providers can return exact replacements instead of complete files. Text-only reviews do not execute project tests. For a failed review with a verified candidate, use `pipkin --recover-candidate /absolute/path/to/failed/job --confirm-recovery` to create a manual review without another model call. See [archive efficiency and recovery](docs/archive-efficiency.md).
 
 ## 5. Add Langfuse (optional)
 

@@ -55,8 +55,11 @@ func hostedFreePrompt(ctx context.Context, cfg Config, system string, messages [
 			}
 		}
 		Usage struct {
-			Input  int `json:"input_tokens"`
-			Output int `json:"output_tokens"`
+			Input   int `json:"input_tokens"`
+			Output  int `json:"output_tokens"`
+			Details struct {
+				Cached int `json:"cached_tokens"`
+			} `json:"input_tokens_details"`
 		}
 	}
 	var reply string
@@ -64,7 +67,7 @@ func hostedFreePrompt(ctx context.Context, cfg Config, system string, messages [
 	if err := apiJSON(ctx, "POST", strings.TrimRight(cfg.BaseURL, "/")+"/responses", key, payload, &response); err != nil {
 		return "", err
 	}
-	job.InputTokens, job.OutputTokens = response.Usage.Input, response.Usage.Output
+	recordUsage(ctx, job, response.Usage.Input, response.Usage.Output, response.Usage.Details.Cached)
 	var parts, sources []string
 	for _, item := range response.Output {
 		if item.Type != "message" {

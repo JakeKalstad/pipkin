@@ -3,7 +3,7 @@
 
 APP := pipkin
 EXT_DIR := extension
-VSIX := pipkin-vscodium-0.16.0.vsix
+VSIX := pipkin-vscodium-0.19.0.vsix
 
 all: install install-extension
 

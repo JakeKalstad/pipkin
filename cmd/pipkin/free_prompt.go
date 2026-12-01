@@ -49,6 +49,9 @@ func freePrompt(ctx context.Context, root, prompt string, cfg Config, history []
 			return "", err
 		}
 	}
+	if cfg.MaxContextBytes > 0 && len(user)+len(system) > cfg.MaxContextBytes {
+		return "", errors.New("prompt and instructions exceed the provider context budget")
+	}
 	// Retain recent complete turns within the file-context budget used by
 	// this provider profile. The on-disk transcript keeps all turns.
 	budget := max(0, cfg.MaxContextBytes-len(user)-len(system))
