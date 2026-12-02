@@ -1,20 +1,499 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pipkin · Model Lab</title><style>
-:root{color-scheme:dark;--bg:#10191d;--panel:#19262b;--border:#344951;--muted:#b6c9c7;--accent:#a3edd0}*{box-sizing:border-box}body{font:15px/1.55 system-ui,sans-serif;background:var(--bg);color:#eef2f5;margin:0}a{color:var(--accent)}header{border-bottom:1px solid var(--border);padding:1rem max(1rem,calc((100% - 1120px)/2));display:flex;gap:1rem;align-items:center;flex-wrap:wrap}main{max-width:1120px;margin:auto;padding:1.5rem 1rem 4rem}h1{font-size:2rem;margin:.3rem 0}h2{font-size:1.25rem;margin:0 0 .5rem}h3{font-size:1rem}p{margin:.5rem 0 1rem}small,.muted{color:var(--muted)}.panel,details.task{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:1rem;margin:1rem 0}.nav{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}.nav a,.button{display:inline-block;text-decoration:none;border:1px solid var(--border);border-radius:6px;padding:.5rem .8rem}.nav a[aria-current=page],.button.primary,button{background:#a3edd0;color:#10211b;border-color:#a3edd0;font-weight:650}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:.75rem}.grid .panel{margin:0}.grid a{font-weight:650}.status{display:flex;flex-wrap:wrap;align-items:center;gap:.7rem}.status strong{overflow-wrap:anywhere}.status form{margin:0}.table{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:.65rem;border-bottom:1px solid var(--border);overflow-wrap:anywhere}th{color:var(--muted);font-size:.85rem}details{margin:.75rem 0}summary{cursor:pointer;font-weight:650;color:var(--accent)}details.task>summary{font-size:1.05rem}label{display:block;font-weight:600;margin:1rem 0}label small{display:block;font-weight:400;margin:.25rem 0}input:not([type=checkbox]),textarea,select{display:block;width:100%;background:#102027;color:#eef2f5;padding:.65rem;border:1px solid #536273;border-radius:5px;font:inherit}input[type=checkbox]{margin-right:.4rem}button{padding:.6rem 1rem;border:1px solid;border-radius:6px;cursor:pointer;font:inherit;font-weight:650}button.secondary{background:transparent;color:var(--accent);border-color:var(--border)}button:disabled{opacity:.5;cursor:not-allowed}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101d22;border-radius:6px;padding:.8rem;max-height:32rem;overflow:auto}code{overflow-wrap:anywhere}.hint{border-left:3px solid var(--accent);padding-left:.75rem}.advanced{border-top:1px solid var(--border);padding-top:.8rem}.error{color:#ffb7aa}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #f3d391;outline-offset:2px}
-</style></head><body><header><a href="/">Pipkin workspace</a><span class="muted">/ Model Lab</span><a href="/help#model-lab">Help</a></header><main>
-<h1>Model Lab</h1><p class="muted">Use a model, prepare labelled examples, fine-tune an adapter, and measure its performance. You do not need to train a model to use structured outputs.</p>
-{{if .Enabled}}{{$token:=.Token}}{{$group:=.Group}}{{$demo:=.Demo}}{{$running:=.Running}}{{$kind:=.Registry.Selected.Kind}}{{$entry:=.Registry.Selected.Name}}
-<nav class="nav" aria-label="Model Lab tasks"><a href="/model-lab{{if $demo}}?demo={{$demo}}{{end}}" {{if not $group}}aria-current="page"{{end}}>Overview &amp; registry</a>{{range .Groups}}<a href="/model-lab?group={{.ID}}{{if $demo}}&amp;demo={{$demo}}{{end}}{{if $entry}}&amp;kind={{$kind}}&amp;name={{$entry}}{{end}}" {{if eq $group .ID}}aria-current="page"{{end}}>{{.Title}}</a>{{end}}</nav>
-<section class="panel" aria-label="Current job"><div class="status" role="status"><strong>{{if .Status}}{{.Status}}{{else}}Ready — no command running{{end}}</strong><a href="{{.ReturnURL}}">Refresh status / output</a>{{if .Running}}<form method="post"><input type="hidden" name="csrf" value="{{$token}}"><input type="hidden" name="group" value="{{$group}}"><input type="hidden" name="demo" value="{{$demo}}"><input type="hidden" name="kind" value="{{$kind}}"><input type="hidden" name="entry" value="{{$entry}}"><button name="action" value="cancel">Cancel command</button></form>{{end}}</div>{{if .LogPath}}<details open><summary>Latest command output</summary><pre>{{.Log}}</pre><small>Full local log: <code>{{.LogPath}}</code>. Review before sharing.</small></details>{{else}}<small>Results, errors and generated serving commands appear here. Only one web command runs at a time.</small>{{end}}</section>
-{{if $demo}}<section class="panel"><h2>Ticket demo preset</h2><p>Run ID: <code>{{$demo}}</code>. The bundled 48 training / 12 holdout examples are fictional. Paths and small-model defaults are filled in for the main stages. Before training, stop vLLM on a shared GPU. After registering, serve the adapter and discover its ID. Do not promote using this demo.</p><p><strong>Suggested order:</strong> Validate dataset → Save contract → Register dataset → Train adapter → Register adapter → Build serve command → Discover model IDs → Use a contract → Evaluate.</p>{{if not .DemoAvailable}}<p class="error">Demo files not found. Launch Pipkin from the source checkout.</p>{{end}}<a href="/model-lab{{if $group}}?group={{$group}}{{end}}">Exit demo preset</a></section>{{end}}
-{{if not $group}}<section class="panel"><h2>Start here</h2><div class="grid"><div class="panel"><h3>Just want structured JSON?</h3><p>Install core, start vLLM, discover a model, then send a prompt with a schema.</p><a class="button primary" href="/model-lab?group=use{{if $demo}}&amp;demo={{$demo}}{{end}}">Try a model</a>{{if .DemoAvailable}} <a class="button" href="/model-lab?group=use&amp;demo={{.NewDemo}}">Try bundled prompt</a>{{end}}</div><div class="panel"><h3>Learn fine-tuning with the ticket demo</h3><p>Use the supplied schema, examples and independent holdout. No hosted API keys or external datasets.</p>{{if .DemoAvailable}}<a class="button" href="/model-lab?group=data&amp;demo={{.NewDemo}}">Start fresh demo</a>{{else}}<small>Launch from the source checkout to access demo files.</small>{{end}}</div><div class="panel"><h3>New installation?</h3><p><code>make install-model-lab-core</code> is enough for inference. Training adds CUDA dependencies.</p><a class="button" href="/model-lab?group=setup">Check setup</a></div></div></section>{{end}}
-{{if or (not $group) (eq $group "setup")}}<section class="panel"><h2>Dependency health</h2><p>Local execution is the default. For optional remote GPU training and serving, see <a href="/help#model-lab">Model Lab help</a> and <code>docs/kubernetes.md</code>. CLI: <code>pipkin model-lab kube --help</code>. Connecting to a cluster is never automatic.</p><p class="muted">Core checks imports. Training checks package metadata only; doctor reports visible GPU count, NCCL availability, CUDA and actual imports.</p><div class="grid">{{range .Health}}<div class="panel"><strong>{{.Tier}}</strong><p>{{if .Ready}}Package checks passed{{else}}<span class="error">Needs attention</span>{{end}}</p><details><summary>Interpreter and packages</summary><p><code>{{.Path}}</code> · {{.Source}} · Python {{.Version}} · virtual environment: {{.Isolated}}</p>{{if .Error}}<p>{{.Error}}</p>{{end}}<ul>{{range $name,$version := .Packages}}<li>{{$name}}: {{$version}}</li>{{end}}</ul></details><small>Setup: <code>{{.Install}}</code></small></div>{{end}}</div></section>{{end}}
-{{if or (not $group) .Registry.Detail}}<section class="panel"><h2>Saved registry</h2><p class="muted"><code>{{.Registry.Root}}</code> · Contracts describe shape; datasets store reviewed examples; adapters reference training runs; active pointers record promotion. Entries are immutable versions, not evidence of live deployment.</p>{{if .Registry.Error}}<p class="error">{{.Registry.Error}}</p>{{end}}{{if .Registry.Entries}}<div class="table"><table><thead><tr><th>Kind</th><th>Name / ID</th><th>Details</th></tr></thead><tbody>{{range .Registry.Entries}}<tr><td>{{.Kind}}</td><td><a href="/model-lab?kind={{.Kind}}&amp;name={{.Name}}{{if $demo}}&amp;demo={{$demo}}{{end}}">{{.Name}}</a></td><td>{{.Description}}</td></tr>{{end}}</tbody></table></div>{{else}}<p>No saved entries yet. Try the bundled demo or prepare your own examples.</p>{{end}}{{if .Registry.Detail}}<details open><summary>{{.Registry.Selected.Kind}} / {{.Registry.Selected.Name}} — details</summary><p><code>{{.Registry.Selected.Path}}</code></p><p>Dataset previews show up to five examples. Matching task fields are prefilled.</p><pre>{{.Registry.Detail}}</pre><div class="nav">{{range .Groups}}<a href="/model-lab?group={{.ID}}&amp;kind={{$.Registry.Selected.Kind}}&amp;name={{$.Registry.Selected.Name}}">{{.Title}}</a>{{end}}</div></details>{{end}}</section>{{end}}
-{{if .ServedEndpoint}}<section class="panel"><h2>Discovered models</h2><p><code>{{.ServedEndpoint}}</code> · Last explicit discovery, not a live health check.</p>{{range .ServedModels}}<p><code>{{.}}</code></p>{{end}}</section>{{end}}
-<datalist id="lab-endpoint">{{range .Registry.Endpoints}}<option value="{{.}}">{{end}}</datalist><datalist id="lab-schema">{{range .Registry.Schemas}}<option value="{{.}}">{{end}}</datalist><datalist id="lab-model">{{range .Registry.Models}}<option value="{{.}}">{{end}}</datalist><datalist id="lab-name">{{range .Registry.Names}}<option value="{{.}}">{{end}}</datalist><datalist id="lab-run">{{range .Registry.Runs}}<option value="{{.}}">{{end}}</datalist><datalist id="lab-data">{{range .Registry.Data}}<option value="{{.}}">{{end}}</datalist>
-{{if or (eq $group "data") .Registry.SchemaDraft}}<details class="task" {{if .Registry.SchemaDraft}}open{{end}}><summary>{{if .Registry.SchemaDraft}}Create a new version of this schema{{else}}Create a schema in the browser{{end}}</summary><p>Define which output fields must exist and their permitted values. This does not train the model.</p><form method="post"><input type="hidden" name="csrf" value="{{$token}}"><input type="hidden" name="group" value="data"><input type="hidden" name="demo" value="{{$demo}}"><input type="hidden" name="kind" value="{{$kind}}"><input type="hidden" name="entry" value="{{$entry}}"><input type="hidden" name="guided" value="contract-inline"><label>New contract name<input name="name" required placeholder="tickets-v2"></label><label>JSON Schema<textarea name="schema-json" rows="8" required placeholder='{"type":"object"}'>{{.Registry.SchemaDraft}}</textarea></label><label><input type="checkbox" name="confirm" value="yes" required> Register this new immutable version locally.</label><button name="action" value="run" {{if $running}}disabled{{end}}>Create contract</button></form></details>{{end}}
-{{if eq $group "compute"}}<section class="panel"><h2>Saved compute profiles</h2><p>Local native execution is always available without a profile. Remote profiles are opt-in and never selected automatically.</p>{{range .ComputeProfiles}}<p><strong>{{.Name}}</strong> — {{.Context}} / {{.Namespace}}</p>{{else}}<p>No cluster profiles saved. Save a profile below before running diagnostics.</p>{{end}}<h2>Remote jobs</h2>{{if .HasSelectedJob}}<p class="hint"><strong>Selected job:</strong> {{.SelectedJob.Name}} · {{.SelectedJob.Profile}}. The operation forms below are prefilled; nothing has been submitted. <a href="/model-lab?group=compute">Clear selection</a>.</p>{{end}}{{if .ForwardStatus}}<div class="panel"><strong>{{.ForwardStatus}}</strong>{{if .ForwardRunning}}<form method="post"><input type="hidden" name="csrf" value="{{$token}}"><button name="action" value="stop-forward">Stop tunnel</button></form>{{end}}{{if .ForwardLog}}<pre>{{.ForwardLog}}</pre>{{end}}<small>A tunnel is separate from training commands; it does not stop the GPU deployment when closed.</small></div>{{end}}<p>Last recorded status, not live. Use Refresh a remote job's status below. Cancel command only stops the local client; cancel remote training separately.</p><div class="table"><table><thead><tr><th>Job / profile</th><th>Context / namespace</th><th>Training / serving</th><th>Updated</th><th>Artifacts</th><th>Manage</th></tr></thead><tbody>{{range .ComputeJobs}}<tr><td><strong>{{.Name}}</strong>{{if .Profile}}<br><small>Profile: {{.Profile}}</small>{{end}}{{if .GPUs}}<br><small>{{.GPUs}} GPU(s){{if .Nodes}} / {{.Nodes}} node(s){{end}}{{if .Parallelism}} · {{.Parallelism}}{{end}}</small>{{end}}</td><td>{{.Context}} / {{.Namespace}}</td><td>{{.Status}}{{if .Serving}} / {{.Serving}}{{end}}</td><td>{{.Updated}}</td><td>{{if .LocalRun}}<code>{{.LocalRun}}</code>{{end}}{{if .S3Run}}<p><code>{{.S3Run}}</code></p>{{end}}</td><td>{{if .Profile}}<a href="/model-lab?group=compute&amp;profile={{.Profile}}&amp;job={{.Name}}#compute-status">Manage</a>{{else}}<small>CLI record</small>{{end}}</td></tr>{{else}}<tr><td colspan="6">No remote submissions recorded.</td></tr>{{end}}</tbody></table></div></section>{{end}}
-{{range .Groups}}{{if eq .ID $group}}<section><h2>{{.Title}}</h2><p>{{.Help}}</p>{{range .Tasks}}{{if .Stage}}<h3>{{.Stage}}</h3>{{end}}<details class="task" id="{{.Name}}" {{if or (and (eq .Name "infer") (eq $group "use")) (and $.HasSelectedJob (eq .Name "compute-status"))}}open{{end}}><summary>{{.Title}}</summary><p>{{.Help}}</p><p class="hint"><strong>What you get:</strong> {{.Result}}</p><form method="post"><input type="hidden" name="csrf" value="{{$token}}"><input type="hidden" name="group" value="{{$group}}"><input type="hidden" name="demo" value="{{$demo}}"><input type="hidden" name="kind" value="{{$kind}}"><input type="hidden" name="entry" value="{{$entry}}"><input type="hidden" name="guided" value="{{.Name}}">{{range .Basic}}{{template "field" .}}{{end}}{{if .Advanced}}<details class="advanced"><summary>Advanced settings (defaults already set)</summary>{{range .Advanced}}{{template "field" .}}{{end}}</details>{{end}}{{$preview:=or (eq .Name "compute-train") (eq .Name "compute-container-train") (eq .Name "compute-serve")}}<label><input type="checkbox" name="confirm" value="yes" {{if not $preview}}required{{end}}> Run this operation with the files and endpoint specified above. For remote compute this authorizes data transfer, resource creation or the stated cancellation.</label>{{if $preview}}<p class="muted">Preview checks the submission plan without creating resources or transferring data.</p><button class="secondary" name="action" value="plan" {{if $running}}disabled{{end}}>Preview plan</button> {{end}}<button name="action" value="run" {{if $running}}disabled{{end}}>{{.Title}}</button></form></details>{{end}}</section>{{end}}{{end}}
-{{if eq $group "setup"}}<details class="task"><summary>Advanced CLI arguments</summary><p>For options not shown in the guided forms. JSON array only; no shell is executed.</p><form method="post"><input type="hidden" name="csrf" value="{{$token}}"><input type="hidden" name="group" value="setup"><input type="hidden" name="demo" value="{{$demo}}"><input type="hidden" name="kind" value="{{$kind}}"><input type="hidden" name="entry" value="{{$entry}}"><label>Arguments<textarea name="args" rows="5">["list"]</textarea></label><label><input type="checkbox" name="confirm" value="yes" required> Authorize this local operation.</label><button name="action" value="run" {{if $running}}disabled{{end}}>Run arguments</button></form></details>{{end}}
-{{else}}<section class="panel"><h2>Execution disabled</h2><p>Start a trusted loopback server with <code>PIPKIN_MODEL_LAB_WEB=1 LISTEN_URL=http://127.0.0.1:8787 pipkin --web .</code> from your checkout. Web execution is unavailable in container mode.</p></section>{{end}}
-<footer><p class="muted">Local administrative interface. Never expose publicly. See <a href="/help#model-lab">Model Lab help</a> for setup and terminology.</p></footer></main></body></html>
-{{define "field"}}<label>{{if .Flag}}<input type="checkbox" name="{{.Name}}" value="yes">{{.Label}}{{else}}{{.Label}}{{if .Optional}} <small>(optional)</small>{{end}}{{if .Choices}}{{$default:=.Default}}<select name="{{.Name}}" {{if not .Optional}}required{{end}}>{{range .Choices}}<option value="{{.Value}}" {{if eq .Value $default}}selected{{end}}>{{.Label}}</option>{{end}}</select>{{else if eq .Name "prompt"}}<textarea name="prompt" rows="3">{{.Default}}</textarea>{{else}}<input name="{{.Name}}" value="{{.Default}}" {{if eq .Name "schema"}}list="lab-schema"{{else if eq .Name "model"}}list="lab-model"{{else if eq .Name "name"}}list="lab-name"{{else if eq .Name "run"}}list="lab-run"{{else if or (eq .Name "data") (eq .Name "data-second") (eq .Name "holdout-data")}}list="lab-data"{{else if eq .Name "base-url"}}list="lab-endpoint"{{end}} {{if not .Optional}}required{{end}}>{{end}}{{end}}{{if .Help}}<small>{{.Help}}</small>{{end}}</label>{{end}}
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pipkin · Model Lab</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg: #10191d;
+            --panel: #19262b;
+            --border: #344951;
+            --muted: #b6c9c7;
+            --accent: #a3edd0
+        }
+
+        * {
+            box-sizing: border-box
+        }
+
+        body {
+            font: 15px/1.55 system-ui, sans-serif;
+            background: var(--bg);
+            color: #eef2f5;
+            margin: 0
+        }
+
+        a {
+            color: var(--accent)
+        }
+
+        header {
+            border-bottom: 1px solid var(--border);
+            padding: 1rem max(1rem, calc((100% - 1120px)/2));
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+            flex-wrap: wrap
+        }
+
+        main {
+            max-width: 1120px;
+            margin: auto;
+            padding: 1.5rem 1rem 4rem
+        }
+
+        h1 {
+            font-size: 2rem;
+            margin: .3rem 0
+        }
+
+        h2 {
+            font-size: 1.25rem;
+            margin: 0 0 .5rem
+        }
+
+        h3 {
+            font-size: 1rem
+        }
+
+        p {
+            margin: .5rem 0 1rem
+        }
+
+        small,
+        .muted {
+            color: var(--muted)
+        }
+
+        .panel,
+        details.task {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 1rem;
+            margin: 1rem 0
+        }
+
+        .nav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .5rem;
+            margin: 1rem 0
+        }
+
+        .nav a,
+        .button {
+            display: inline-block;
+            text-decoration: none;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: .5rem .8rem
+        }
+
+        .nav a[aria-current=page],
+        .button.primary,
+        button {
+            background: #a3edd0;
+            color: #10211b;
+            border-color: #a3edd0;
+            font-weight: 650
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+            gap: .75rem
+        }
+
+        .grid .panel {
+            margin: 0
+        }
+
+        .grid a {
+            font-weight: 650
+        }
+
+        .status {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .7rem
+        }
+
+        .status strong {
+            overflow-wrap: anywhere
+        }
+
+        .status form {
+            margin: 0
+        }
+
+        .table {
+            overflow: auto
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            text-align: left
+        }
+
+        td,
+        th {
+            padding: .65rem;
+            border-bottom: 1px solid var(--border);
+            overflow-wrap: anywhere
+        }
+
+        th {
+            color: var(--muted);
+            font-size: .85rem
+        }
+
+        details {
+            margin: .75rem 0
+        }
+
+        summary {
+            cursor: pointer;
+            font-weight: 650;
+            color: var(--accent)
+        }
+
+        details.task>summary {
+            font-size: 1.05rem
+        }
+
+        label {
+            display: block;
+            font-weight: 600;
+            margin: 1rem 0
+        }
+
+        label small {
+            display: block;
+            font-weight: 400;
+            margin: .25rem 0
+        }
+
+        input:not([type=checkbox]),
+        textarea,
+        select {
+            display: block;
+            width: 100%;
+            background: #102027;
+            color: #eef2f5;
+            padding: .65rem;
+            border: 1px solid #536273;
+            border-radius: 5px;
+            font: inherit
+        }
+
+        input[type=checkbox] {
+            margin-right: .4rem
+        }
+
+        button {
+            padding: .6rem 1rem;
+            border: 1px solid;
+            border-radius: 6px;
+            cursor: pointer;
+            font: inherit;
+            font-weight: 650
+        }
+
+        button.secondary {
+            background: transparent;
+            color: var(--accent);
+            border-color: var(--border)
+        }
+
+        button:disabled {
+            opacity: .5;
+            cursor: not-allowed
+        }
+
+        pre {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            background: #101d22;
+            border-radius: 6px;
+            padding: .8rem;
+            max-height: 32rem;
+            overflow: auto
+        }
+
+        code {
+            overflow-wrap: anywhere
+        }
+
+        .hint {
+            border-left: 3px solid var(--accent);
+            padding-left: .75rem
+        }
+
+        .advanced {
+            border-top: 1px solid var(--border);
+            padding-top: .8rem
+        }
+
+        .error {
+            color: #ffb7aa
+        }
+
+        a:focus-visible,
+        button:focus-visible,
+        input:focus-visible,
+        select:focus-visible,
+        textarea:focus-visible,
+        summary:focus-visible {
+            outline: 3px solid #f3d391;
+            outline-offset: 2px
+        }
+    </style>
+</head>
+
+<body>
+    <header><a href="/">Pipkin workspace</a><span class="muted">/ Model Lab</span><a href="/help#model-lab">Help</a>
+    </header>
+    <main>
+        <h1>Model Lab</h1>
+        <p class="muted">Use a model, prepare labelled examples, fine-tune an adapter, and measure its performance. You
+            do not need to train a model to use structured outputs.</p>
+        {{if
+        .Enabled}}{{$token:=.Token}}{{$group:=.Group}}{{$demo:=.Demo}}{{$running:=.Running}}{{$kind:=.Registry.Selected.Kind}}{{$entry:=.Registry.Selected.Name}}
+        <nav class="nav" aria-label="Model Lab tasks"><a href="/model-lab{{if $demo}}?demo={{$demo}}{{end}}" {{if not
+                $group}}aria-current="page" {{end}}>Overview &amp; registry</a>{{range .Groups}}<a
+                href="/model-lab?group={{.ID}}{{if $demo}}&amp;demo={{$demo}}{{end}}{{if $entry}}&amp;kind={{$kind}}&amp;name={{$entry}}{{end}}"
+                {{if eq $group .ID}}aria-current="page" {{end}}>{{.Title}}</a>{{end}}</nav>
+        <section class="panel" aria-label="Current job">
+            <div class="status" role="status"><strong>{{if .Status}}{{.Status}}{{else}}Ready — no command
+                    running{{end}}</strong><a href="{{.ReturnURL}}">Refresh status / output</a>{{if .Running}}<form
+                    method="post"><input type="hidden" name="csrf" value="{{$token}}"><input type="hidden" name="group"
+                        value="{{$group}}"><input type="hidden" name="demo" value="{{$demo}}"><input type="hidden"
+                        name="kind" value="{{$kind}}"><input type="hidden" name="entry" value="{{$entry}}"><button
+                        name="action" value="cancel">Cancel command</button></form>{{end}}</div>{{if .LogPath}}<details
+                open>
+                <summary>Latest command output</summary>
+                <pre>{{.Log}}</pre><small>Full local log: <code>{{.LogPath}}</code>. Review before sharing.</small>
+            </details>{{else}}<small>Results, errors and generated serving commands appear here. Only one web command
+                runs at a time.</small>{{end}}
+        </section>
+        {{if $demo}}<section class="panel">
+            <h2>Ticket demo preset</h2>
+            <p>Run ID: <code>{{$demo}}</code>. The bundled 48 training / 12 holdout examples are fictional. Paths and
+                small-model defaults are filled in for the main stages. Before training, stop vLLM on a shared GPU.
+                After registering, serve the adapter and discover its ID. Do not promote using this demo.</p>
+            <p><strong>Suggested order:</strong> Validate dataset → Save contract → Register dataset → Train adapter →
+                Register adapter → Build serve command → Discover model IDs → Use a contract → Evaluate.</p>{{if not
+            .DemoAvailable}}<p class="error">Demo files not found. Launch Pipkin from the source checkout.</p>{{end}}<a
+                href="/model-lab{{if $group}}?group={{$group}}{{end}}">Exit demo preset</a>
+        </section>{{end}}
+        {{if not $group}}<section class="panel">
+            <h2>Start here</h2>
+            <div class="grid">
+                <div class="panel">
+                    <h3>Just want structured JSON?</h3>
+                    <p>Install core, start vLLM, discover a model, then send a prompt with a schema.</p><a
+                        class="button primary" href="/model-lab?group=use{{if $demo}}&amp;demo={{$demo}}{{end}}">Try a
+                        model</a>{{if .DemoAvailable}} <a class="button"
+                        href="/model-lab?group=use&amp;demo={{.NewDemo}}">Try bundled prompt</a>{{end}}
+                </div>
+                <div class="panel">
+                    <h3>Learn fine-tuning with the ticket demo</h3>
+                    <p>Use the supplied schema, examples and independent holdout. No hosted API keys or external
+                        datasets.</p>{{if .DemoAvailable}}<a class="button"
+                        href="/model-lab?group=data&amp;demo={{.NewDemo}}">Start fresh demo</a>{{else}}<small>Launch
+                        from the source checkout to access demo files.</small>{{end}}
+                </div>
+                <div class="panel">
+                    <h3>New installation?</h3>
+                    <p><code>make install-model-lab-core</code> is enough for inference. Training adds CUDA
+                        dependencies.</p><a class="button" href="/model-lab?group=setup">Check setup</a>
+                </div>
+            </div>
+        </section>{{end}}
+        {{if or (not $group) (eq $group "setup")}}<section class="panel">
+            <h2>Dependency health</h2>
+            <p>Local execution is the default. For optional remote GPU training and serving, see <a
+                    href="/help#model-lab">Model Lab help</a> and <code>docs/kubernetes.md</code>. CLI:
+                <code>pipkin model-lab kube --help</code>. Connecting to a cluster is never automatic.</p>
+            <p class="muted">Core checks imports. Training checks package metadata only; doctor reports visible GPU
+                count, NCCL availability, CUDA and actual imports.</p>
+            <div class="grid">{{range .Health}}<div class="panel"><strong>{{.Tier}}</strong>
+                    <p>{{if .Ready}}Package checks passed{{else}}<span class="error">Needs attention</span>{{end}}</p>
+                    <details>
+                        <summary>Interpreter and packages</summary>
+                        <p><code>{{.Path}}</code> · {{.Source}} · Python {{.Version}} · virtual environment:
+                            {{.Isolated}}</p>{{if .Error}}<p>{{.Error}}</p>{{end}}<ul>{{range $name,$version :=
+                            .Packages}}<li>{{$name}}: {{$version}}</li>{{end}}</ul>
+                    </details><small>Setup: <code>{{.Install}}</code></small>
+                </div>{{end}}</div>
+        </section>{{end}}
+        {{if or (not $group) .Registry.Detail}}<section class="panel">
+            <h2>Saved registry</h2>
+            <p class="muted"><code>{{.Registry.Root}}</code> · Contracts describe shape; datasets store reviewed
+                examples; adapters reference training runs; active pointers record promotion. Entries are immutable
+                versions, not evidence of live deployment.</p>{{if .Registry.Error}}<p class="error">{{.Registry.Error}}
+            </p>{{end}}{{if .Registry.Entries}}<div class="table">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Kind</th>
+                            <th>Name / ID</th>
+                            <th>Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>{{range .Registry.Entries}}<tr>
+                            <td>{{.Kind}}</td>
+                            <td><a
+                                    href="/model-lab?kind={{.Kind}}&amp;name={{.Name}}{{if $demo}}&amp;demo={{$demo}}{{end}}">{{.Name}}</a>
+                            </td>
+                            <td>{{.Description}}</td>
+                        </tr>{{end}}</tbody>
+                </table>
+            </div>{{else}}<p>No saved entries yet. Try the bundled demo or prepare your own examples.</p>{{end}}{{if
+            .Registry.Detail}}<details open>
+                <summary>{{.Registry.Selected.Kind}} / {{.Registry.Selected.Name}} — details</summary>
+                <p><code>{{.Registry.Selected.Path}}</code></p>
+                <p>Dataset previews show up to five examples. Matching task fields are prefilled.</p>
+                <pre>{{.Registry.Detail}}</pre>
+                <div class="nav">{{range .Groups}}<a
+                        href="/model-lab?group={{.ID}}&amp;kind={{$.Registry.Selected.Kind}}&amp;name={{$.Registry.Selected.Name}}">{{.Title}}</a>{{end}}
+                </div>
+            </details>{{end}}
+        </section>{{end}}
+        {{if .ServedEndpoint}}<section class="panel">
+            <h2>Discovered models</h2>
+            <p><code>{{.ServedEndpoint}}</code> · Last explicit discovery, not a live health check.</p>{{range
+            .ServedModels}}<p><code>{{.}}</code></p>{{end}}
+        </section>{{end}}
+        <datalist id="lab-endpoint">{{range .Registry.Endpoints}}<option value="{{.}}">{{end}}</datalist><datalist
+            id="lab-schema">{{range .Registry.Schemas}}<option value="{{.}}">{{end}}</datalist><datalist
+            id="lab-model">{{range .Registry.Models}}<option value="{{.}}">{{end}}</datalist><datalist
+            id="lab-name">{{range .Registry.Names}}<option value="{{.}}">{{end}}</datalist><datalist
+            id="lab-run">{{range .Registry.Runs}}<option value="{{.}}">{{end}}</datalist><datalist id="lab-data">{{range
+            .Registry.Data}}<option value="{{.}}">{{end}}</datalist>
+        {{if or (eq $group "data") .Registry.SchemaDraft}}<details class="task" {{if .Registry.SchemaDraft}}open{{end}}>
+            <summary>{{if .Registry.SchemaDraft}}Create a new version of this schema{{else}}Create a schema in the
+                browser{{end}}</summary>
+            <p>Define which output fields must exist and their permitted values. This does not train the model.</p>
+            <form method="post"><input type="hidden" name="csrf" value="{{$token}}"><input type="hidden" name="group"
+                    value="data"><input type="hidden" name="demo" value="{{$demo}}"><input type="hidden" name="kind"
+                    value="{{$kind}}"><input type="hidden" name="entry" value="{{$entry}}"><input type="hidden"
+                    name="guided" value="contract-inline"><label>New contract name<input name="name" required
+                        placeholder="tickets-v2"></label><label>JSON Schema<textarea name="schema-json" rows="8"
+                        required
+                        placeholder='{"type":"object"}'>{{.Registry.SchemaDraft}}</textarea></label><label><input
+                        type="checkbox" name="confirm" value="yes" required> Register this new immutable version
+                    locally.</label><button name="action" value="run" {{if $running}}disabled{{end}}>Create
+                    contract</button></form>
+        </details>{{end}}
+        {{if eq $group "compute"}}<section class="panel">
+            <h2>Saved compute profiles</h2>
+            <p>Local native execution is always available without a profile. Remote profiles are opt-in and never
+                selected automatically.</p>{{range .ComputeProfiles}}<p><strong>{{.Name}}</strong> — {{.Context}} /
+                {{.Namespace}}</p>{{else}}<p>No cluster profiles saved. Save a profile below before running diagnostics.
+            </p>{{end}}<h2>Remote jobs</h2>{{if .HasSelectedJob}}<p class="hint"><strong>Selected job:</strong>
+                {{.SelectedJob.Name}} · {{.SelectedJob.Profile}}. The operation forms below are prefilled; nothing has
+                been submitted. <a href="/model-lab?group=compute">Clear selection</a>.</p>{{end}}{{if .ForwardStatus}}
+            <div class="panel"><strong>{{.ForwardStatus}}</strong>{{if .ForwardRunning}}<form method="post"><input
+                        type="hidden" name="csrf" value="{{$token}}"><button name="action" value="stop-forward">Stop
+                        tunnel</button></form>{{end}}{{if .ForwardLog}}
+                <pre>{{.ForwardLog}}</pre>{{end}}<small>A tunnel is separate from training commands; it does not stop
+                    the GPU deployment when closed.</small>
+            </div>{{end}}<p>Last recorded status, not live. Use Refresh a remote job's status below. Cancel command only
+                stops the local client; cancel remote training separately.</p>
+            <div class="table">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Job / profile</th>
+                            <th>Context / namespace</th>
+                            <th>Training / serving</th>
+                            <th>Updated</th>
+                            <th>Artifacts</th>
+                            <th>Manage</th>
+                        </tr>
+                    </thead>
+                    <tbody>{{range .ComputeJobs}}<tr>
+                            <td><strong>{{.Name}}</strong>{{if .Profile}}<br><small>Profile:
+                                    {{.Profile}}</small>{{end}}{{if .GPUs}}<br><small>{{.GPUs}} GPU(s){{if .Nodes}} /
+                                    {{.Nodes}} node(s){{end}}{{if .Parallelism}} ·
+                                    {{.Parallelism}}{{end}}</small>{{end}}</td>
+                            <td>{{.Context}} / {{.Namespace}}</td>
+                            <td>{{.Status}}{{if .Serving}} / {{.Serving}}{{end}}</td>
+                            <td>{{.Updated}}</td>
+                            <td>{{if .LocalRun}}<code>{{.LocalRun}}</code>{{end}}{{if .S3Run}}<p><code>{{.S3Run}}</code>
+                                </p>{{end}}</td>
+                            <td>{{if .Profile}}<a
+                                    href="/model-lab?group=compute&amp;profile={{.Profile}}&amp;job={{.Name}}#compute-status">Manage</a>{{else}}<small>CLI
+                                    record</small>{{end}}</td>
+                        </tr>{{else}}<tr>
+                            <td colspan="6">No remote submissions recorded.</td>
+                        </tr>{{end}}</tbody>
+                </table>
+            </div>
+        </section>{{end}}
+        {{range .Groups}}{{if eq .ID $group}}<section>
+            <h2>{{.Title}}</h2>
+            <p>{{.Help}}</p>{{range .Tasks}}{{if .Stage}}<h3>{{.Stage}}</h3>{{end}}<details class="task" id="{{.Name}}"
+                {{if or (and (eq .Name "infer" ) (eq $group "use" )) (and $.HasSelectedJob (eq .Name "compute-status"
+                ))}}open{{end}}>
+                <summary>{{.Title}}</summary>
+                <p>{{.Help}}</p>
+                <p class="hint"><strong>What you get:</strong> {{.Result}}</p>
+                <form method="post"><input type="hidden" name="csrf" value="{{$token}}"><input type="hidden"
+                        name="group" value="{{$group}}"><input type="hidden" name="demo" value="{{$demo}}"><input
+                        type="hidden" name="kind" value="{{$kind}}"><input type="hidden" name="entry"
+                        value="{{$entry}}"><input type="hidden" name="guided" value="{{.Name}}">{{range
+                    .Basic}}{{template "field" .}}{{end}}{{if .Advanced}}<details class="advanced">
+                        <summary>Advanced settings (defaults already set)</summary>{{range .Advanced}}{{template "field"
+                        .}}{{end}}
+                    </details>{{end}}{{$preview:=or (eq .Name "compute-train") (eq .Name "compute-container-train") (eq
+                    .Name "compute-serve")}}<label><input type="checkbox" name="confirm" value="yes" {{if not
+                            $preview}}required{{end}}> Run this operation with the files and endpoint specified above.
+                        For remote compute this authorizes data transfer, resource creation or the stated
+                        cancellation.</label>{{if $preview}}<p class="muted">Preview checks the submission plan without
+                        creating resources or transferring data.</p><button class="secondary" name="action" value="plan"
+                        {{if $running}}disabled{{end}}>Preview plan</button> {{end}}<button name="action" value="run"
+                        {{if $running}}disabled{{end}}>{{.Title}}</button></form>
+            </details>{{end}}
+        </section>{{end}}{{end}}
+        {{if eq $group "setup"}}<details class="task">
+            <summary>Advanced CLI arguments</summary>
+            <p>For options not shown in the guided forms. JSON array only; no shell is executed.</p>
+            <form method="post"><input type="hidden" name="csrf" value="{{$token}}"><input type="hidden" name="group"
+                    value="setup"><input type="hidden" name="demo" value="{{$demo}}"><input type="hidden" name="kind"
+                    value="{{$kind}}"><input type="hidden" name="entry" value="{{$entry}}"><label>Arguments<textarea
+                        name="args" rows="5">["list"]</textarea></label><label><input type="checkbox" name="confirm"
+                        value="yes" required> Authorize this local operation.</label><button name="action" value="run"
+                    {{if $running}}disabled{{end}}>Run arguments</button></form>
+        </details>{{end}}
+        {{else}}<section class="panel">
+            <h2>Execution disabled</h2>
+            <p>Start a trusted loopback server with
+                <code>PIPKIN_MODEL_LAB_WEB=1 LISTEN_URL=http://127.0.0.1:8787 pipkin --web .</code> from your checkout.
+                Web execution is unavailable in container mode.</p>
+        </section>{{end}}
+        <footer>
+            <p class="muted">Local administrative interface. Never expose publicly. See <a href="/help#model-lab">Model
+                    Lab help</a> for setup and terminology.</p>
+        </footer>
+    </main>
+</body>
+
+</html>
+{{define "field"}}<label>{{if .Flag}}<input type="checkbox" name="{{.Name}}"
+        value="yes">{{.Label}}{{else}}{{.Label}}{{if .Optional}} <small>(optional)</small>{{end}}{{if
+    .Choices}}{{$default:=.Default}}<select name="{{.Name}}" {{if not .Optional}}required{{end}}>{{range .Choices}}
+        <option value="{{.Value}}" {{if eq .Value $default}}selected{{end}}>{{.Label}}</option>{{end}}</select>{{else if
+    eq .Name "prompt"}}<textarea name="prompt" rows="3">{{.Default}}</textarea>{{else}}<input name="{{.Name}}"
+        value="{{.Default}}" {{if eq .Name "schema" }}list="lab-schema" {{else if eq .Name "model" }}list="lab-model"
+        {{else if eq .Name "name" }}list="lab-name" {{else if eq .Name "run" }}list="lab-run" {{else if or (eq
+        .Name "data" ) (eq .Name "data-second" ) (eq .Name "holdout-data" )}}list="lab-data" {{else if eq
+        .Name "base-url" }}list="lab-endpoint" {{end}} {{if not .Optional}}required{{end}}>{{end}}{{end}}{{if
+    .Help}}<small>{{.Help}}</small>{{end}}</label>{{end}}

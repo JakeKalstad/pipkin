@@ -4,9 +4,9 @@
 <section class="card" id="setup"><h2>Setup</h2>
 <p>Build the executable with <code>make build</code> from the source directory. Configure a provider in <code>~/.config/pipkin/.env</code> or set the corresponding environment variables. For example, an OpenAI-compatible text provider uses the following settings.</p>
 <pre>PIPKIN_PROVIDER=openai
-PIPKIN_BASE_URL=https://api.openai.com/v1
-PIPKIN_MODEL=your-model-id
-PIPKIN_API_KEY_ENV=OPENAI_API_KEY
+OPENAI_API_KEY=your-key
+# For Anthropic, set PIPKIN_PROVIDER=anthropic
+# and ANTHROPIC_API_KEY=your-key instead.
 LISTEN_URL=http://127.0.0.1:8787</pre>
 <p>Supply the named API key to the Pipkin process and run <code>pipkin --web /path/to/project</code>. Run <code>pipkin /path/to/project</code> for the terminal picker. Provider and agent profiles can be set in <code>~/.config/pipkin/config.json</code> or in the file specified by <code>PIPKIN_CONFIG</code>.</p>
 </section>

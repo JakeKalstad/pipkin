@@ -1,1 +1,21 @@
-{"type":"object","additionalProperties":false,"required":["category","urgent"],"properties":{"category":{"type":"string","enum":["bug","feature","question"]},"urgent":{"type":"boolean"}}}
+{
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "category",
+        "urgent"
+    ],
+    "properties": {
+        "category": {
+            "type": "string",
+            "enum": [
+                "bug",
+                "feature",
+                "question"
+            ]
+        },
+        "urgent": {
+            "type": "boolean"
+        }
+    }
+}

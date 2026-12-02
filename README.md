@@ -766,7 +766,7 @@ printf '%s\n' '{"system":"Keep the reply short.","user":"Reply with OK."}' |
 
 Replace `claude` with `grok`, `do`, `openai`, or `local` to check the other connections. The snippet test checks the text API. To verify hosted archive support, select a small disposable text file and submit an edit using the `openai-archive` profile, then open the review and inspect the returned diff.
 
-Set `provider_profile` in JSON for a default, or set `PIPKIN_PROVIDER_PROFILE=do` in the home `.env` for an environment override shared by the CLI, TUI, web UI, editor, and MCP. The command-line flag wins for that process. Restart running Pipkin processes after changing `.env`. Named profiles take precedence over legacy provider, endpoint, model and key overrides. Agent profiles separately control the review runner and depth.
+Set `provider_profile` in JSON for a default, or set `PIPKIN_PROVIDER_PROFILE=do` in the home `.env` for an environment override shared by the CLI, TUI, web UI, editor, and MCP. The command-line flag wins for that process. Restart running Pipkin processes after changing `.env`. An explicit named profile takes precedence over direct settings; an explicit PIPKIN_PROVIDER overrides a saved default profile. Agent profiles separately control the review runner and depth.
 
 For authentication errors, check the selected profile and its `api_key_env`. For a model error, check the ID and account access. For a local connection error, verify that the server is still running at the profile’s host and port.
 
@@ -983,7 +983,7 @@ Example arguments to `pipkin_submit` with custom guidance:
 
 ## Troubleshooting deliveries
 
-- **Wrong model or provider in the TUI** means Pipkin loaded different settings than you expected. `make` installs the binary and extension. Provider settings are read from `PIPKIN_CONFIG` or `~/.config/pipkin/config.json` at startup. For named profiles, check `pipkin --provider-profiles`. Without a named profile, `PIPKIN_MODEL` and then `OPENAI_MODEL` take precedence over the configured model. Use an API model ID supported by the selected provider and restart Pipkin after editing the settings.
+- **Wrong model or provider in the TUI** means Pipkin loaded different settings than you expected. `make` installs the binary and extension. Provider settings are read from `PIPKIN_CONFIG` or `~/.config/pipkin/config.json` at startup. For named profiles, check `pipkin --provider-profiles`. Without a named profile, `PIPKIN_MODEL` takes precedence over the configured model; `OPENAI_MODEL` is a fallback only for OpenAI providers. Use an API model ID supported by the selected provider and restart Pipkin after editing the settings.
 - **A selected file is missing from the model context** can occur with any text provider. Pipkin sends a text subset of the selected ZIP, limited to 50,000 bytes per file within `max_context_bytes` (160,000 by default, including request instructions and headings). Omitted paths are listed in the web review and in the delivery's `job.json` under `context_omitted`. Select only the files relevant to the task, or use `openai-archive` to send the selected ZIP as an attachment.
 - **Provider returned identical files** means the result ZIP has the same paths and file contents as the selection you sent. Check that the selection includes the files your prompt asks to change and state the expected edit explicitly. For agentic jobs, compare the saved `input.zip`, `draft.zip`, and `result.zip` to see which pass returned the unchanged files.
 - **Langfuse** requires a base URL and the project’s public and secret keys. Set `LANGFUSE_BASE_URL` in your Pipkin `.env`, or set `langfuse_url` in the provider config. Pipkin reports export status after the delivery in the TUI, the web review page, and `job.json`. Traces contain workflow metadata and usage by default. See **Model context and usage** for the text capture option.
@@ -1092,7 +1092,7 @@ Recovery creates a new local review of the checksum-verified candidate without a
 
 ## Provider settings in .env
 
-Uncomment one provider block in `.env.example`. Set `PIPKIN_PROVIDER`, `PIPKIN_BASE_URL`, and `PIPKIN_MODEL` together when switching endpoints. These settings override the corresponding values in `config.json`. `PIPKIN_API_KEY_ENV` names the environment variable that contains your key. Restart Pipkin after changing the environment.
+Set `PIPKIN_PROVIDER` and the corresponding credential in `.env.example`. OpenAI, Anthropic and xAI infer endpoint, credential name and default model. Set `PIPKIN_MODEL` only to override the default (required for vLLM and DigitalOcean). `PIPKIN_BASE_URL` and `PIPKIN_API_KEY_ENV` are advanced overrides; remove stale overrides when switching. Explicit `PIPKIN_PROVIDER` overrides a saved default profile, but an explicit `PIPKIN_PROVIDER_PROFILE` or CLI profile wins. Restart Pipkin after editing the file.
 
 ## CLI workflow
 

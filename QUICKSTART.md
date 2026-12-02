@@ -2,6 +2,31 @@
 
 Choose one inference provider, then add optional LangGraph, Langfuse or Model Lab components as needed. All examples run from a source checkout on a Unix host. Hosted providers require an account, a valid API key and model access; local vLLM and fine-tuning require compatible hardware/software. The offline smoke test needs neither credentials nor a GPU.
 
+## Fast path: connect a hosted provider
+
+```sh
+make build
+mkdir -p ~/.config/pipkin
+cp -n .env.example ~/.config/pipkin/.env
+chmod 600 ~/.config/pipkin/.env
+```
+
+Edit that file (existing files are not overwritten). For Anthropic, use:
+
+```dotenv
+PIPKIN_PROVIDER=anthropic
+ANTHROPIC_API_KEY=your-real-key
+```
+
+For OpenAI use `PIPKIN_PROVIDER=openai` and `OPENAI_API_KEY`. Both keys may coexist. Remove stale `PIPKIN_MODEL`, `PIPKIN_BASE_URL`, `PIPKIN_API_KEY_ENV` and `PIPKIN_PROVIDER_PROFILE` settings from the file and shell. Explicit named profiles take priority. Then run:
+
+```sh
+printf '%s\n' '{"user":"Reply with OK."}' | ./pipkin --snippet
+./pipkin .
+```
+
+A hosted smoke request may incur API charges. The remaining guide is an optional isolated setup for testing all features.
+
 ## 1. Build and verify offline
 
 Requires Go 1.23+, Python 3 with `venv`, and `make`. Node/npm are only necessary for the editor extension and its tests.

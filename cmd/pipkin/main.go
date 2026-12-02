@@ -225,6 +225,9 @@ func loadProviderConfig(selectedProfile string) Config {
 	if profile := strings.TrimSpace(os.Getenv("PIPKIN_PROVIDER_PROFILE")); profile != "" {
 		c.ProviderProfile = profile
 	}
+	if strings.TrimSpace(os.Getenv("PIPKIN_PROVIDER")) != "" && strings.TrimSpace(os.Getenv("PIPKIN_PROVIDER_PROFILE")) == "" {
+		c.ProviderProfile = ""
+	}
 	if selectedProfile != "" {
 		c.ProviderProfile = selectedProfile
 	}
@@ -256,7 +259,11 @@ func loadProviderConfig(selectedProfile string) Config {
 		if keyEnv := strings.TrimSpace(os.Getenv("PIPKIN_API_KEY_ENV")); keyEnv != "" {
 			c.APIKeyEnv = keyEnv
 		}
-		for _, name := range []string{"PIPKIN_MODEL", "OPENAI_MODEL"} {
+		names := []string{"PIPKIN_MODEL"}
+		if c.Provider == "" || c.Provider == "openai" || c.Provider == "openai-archive" {
+			names = append(names, "OPENAI_MODEL")
+		}
+		for _, name := range names {
 			if model := strings.TrimSpace(os.Getenv(name)); model != "" {
 				c.Model = model
 				break
@@ -272,8 +279,14 @@ func loadProviderConfig(selectedProfile string) Config {
 		base = "http://127.0.0.1:8000/v1"
 	case "anthropic":
 		base, keyEnv = "https://api.anthropic.com/v1", "ANTHROPIC_API_KEY"
+		if c.Model == "" {
+			c.Model = "claude-sonnet-4-6"
+		}
 	case "xai":
 		base, keyEnv = "https://api.x.ai/v1", "XAI_API_KEY"
+		if c.Model == "" {
+			c.Model = "grok-4.3"
+		}
 	case "digitalocean":
 		base, keyEnv = "https://inference.do-ai.run/v1", "DIGITALOCEAN_INFERENCE_KEY"
 	case "openai", "openai-archive", "multipart":
@@ -289,6 +302,9 @@ func loadProviderConfig(selectedProfile string) Config {
 	}
 	if c.APIKeyEnv == "" {
 		c.APIKeyEnv = keyEnv
+	}
+	if c.configError == nil {
+		c.configError = validateProviderRouting(c)
 	}
 	if c.MaxContextBytes <= 0 {
 		c.MaxContextBytes = 160000

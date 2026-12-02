@@ -13,5 +13,5 @@ print('DDP launcher rank', os.environ['RANK'], 'PASS', flush=True)
 torch.distributed.destroy_process_group()
 '''
 subprocess.run([sys.executable, '-I', '-m', 'torch.distributed.run', '--standalone', '--nnodes=1',
-    '--nproc-per-node=2', '--max-restarts=0', '--no-python', sys.executable, '-I', '-u', '-c', worker,
-    'train', '--gpus', '2'], check=True, timeout=90)
+                '--nproc-per-node=2', '--max-restarts=0', '--no-python', sys.executable, '-I', '-u', '-c', worker,
+                'train', '--gpus', '2'], check=True, timeout=90)

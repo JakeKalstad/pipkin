@@ -35,7 +35,8 @@ def cell_value(edit):
     kind = edit.get("kind", "value")
     if kind == "formula":
         if not isinstance(value, str) or not value.startswith("=") or len(value) > 8192:
-            raise ValueError("formula must begin with = and fit in 8192 characters")
+            raise ValueError(
+                "formula must begin with = and fit in 8192 characters")
     elif kind != "value" or (value is not None and type(value) not in (str, int, float, bool)):
         raise ValueError("value must be a JSON scalar, or kind=formula")
     elif isinstance(value, str) and len(value) > 32767:
@@ -49,13 +50,16 @@ try:
         if len(entries) > 4000 or sum(entry.file_size for entry in entries) > 64 * 1024**2:
             raise ValueError("workbook exceeds the supported ZIP size")
         if destination and any(
-            entry.filename.startswith(("xl/activeX/", "xl/embeddings/", "xl/slicers/", "_xmlsignatures/"))
+            entry.filename.startswith(
+                ("xl/activeX/", "xl/embeddings/", "xl/slicers/", "_xmlsignatures/"))
             or entry.filename.lower().endswith("vbaproject.bin")
             for entry in entries
         ):
-            raise ValueError("workbook contains advanced features that cannot be preserved")
+            raise ValueError(
+                "workbook contains advanced features that cannot be preserved")
     if destination:
-        warnings.filterwarnings("error", category=UserWarning, module=r"openpyxl\..*")
+        warnings.filterwarnings(
+            "error", category=UserWarning, module=r"openpyxl\..*")
     # Older distro builds can read XLSX. Keep rich text preservation mandatory for writes.
     from inspect import signature
 
@@ -63,26 +67,33 @@ try:
     if "rich_text" in signature(openpyxl.load_workbook).parameters:
         options["rich_text"] = True
     elif destination:
-        raise ValueError("XLSX editing requires openpyxl >= 3.1. Run make install-xlsx.")
-    workbook = openpyxl.load_workbook(source, read_only=not destination, data_only=False, **options)
+        raise ValueError(
+            "XLSX editing requires openpyxl >= 3.1. Run make install-xlsx.")
+    workbook = openpyxl.load_workbook(
+        source, read_only=not destination, data_only=False, **options)
     if operation == "--sheets":
         print(json.dumps(workbook.sheetnames))
     elif operation == "--grid":
         sheet = workbook[sys.argv[3]]
         if not hasattr(sheet, "iter_rows"):
-            raise ValueError("this sheet does not contain an editable cell grid")
+            raise ValueError(
+                "this sheet does not contain an editable cell grid")
         if not sheet.max_row or not sheet.max_column:
             sheet.calculate_dimension(force=True)
-        max_row, max_column = max(1, sheet.max_row or 1), max(1, sheet.max_column or 1)
+        max_row, max_column = max(1, sheet.max_row or 1), max(
+            1, sheet.max_column or 1)
         if max_row * max_column > 200_000:
-            raise ValueError("worksheet exceeds the 200,000-cell terminal grid limit")
+            raise ValueError(
+                "worksheet exceeds the 200,000-cell terminal grid limit")
         rows = []
         text_size = 0
         for row in sheet.iter_rows(min_row=1, max_row=max_row, min_col=1, max_col=max_column, values_only=True):
-            values = ["" if cell is None else str(serialise(cell)) for cell in row]
+            values = ["" if cell is None else str(
+                serialise(cell)) for cell in row]
             text_size += sum(len(value) for value in values)
             if text_size > 8 * 1024**2:
-                raise ValueError("worksheet text exceeds the terminal grid limit")
+                raise ValueError(
+                    "worksheet text exceeds the terminal grid limit")
             rows.append(values)
         print(json.dumps(rows))
     elif not destination:
@@ -93,7 +104,8 @@ try:
                                        min_col=1, max_col=min(sheet.max_column or 12, 12), values_only=True)]
             sheets.append({"name": sheet.title, "rows": sheet.max_row, "columns": sheet.max_column,
                            "preview": preview})
-        print(json.dumps({"sheets": sheets, "sheet_count": len(workbook.worksheets)}, allow_nan=False))
+        print(json.dumps({"sheets": sheets, "sheet_count": len(
+            workbook.worksheets)}, allow_nan=False))
     else:
         edits = json.load(sys.stdin)
         if not isinstance(edits, list) or not 1 <= len(edits) <= 1000:
@@ -106,7 +118,8 @@ try:
                 raise ValueError(f"invalid cell {address}")
             row, column = coordinate_to_tuple(address)
             if row > 1048576 or column > 16384 or (sheet, address) in seen:
-                raise ValueError(f"invalid or duplicate cell {sheet}!{address}")
+                raise ValueError(
+                    f"invalid or duplicate cell {sheet}!{address}")
             seen.add((sheet, address))
             value, kind = cell_value(edit)
             cell = workbook[sheet][address]
