@@ -84,3 +84,29 @@ func TestProviderTextRequests(t *testing.T) {
 		})
 	}
 }
+
+func TestDirectProviderSwitch(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv("PIPKIN_CONFIG", path)
+	for _, key := range []string{"PIPKIN_PROVIDER_PROFILE", "PIPKIN_BASE_URL", "PIPKIN_MODEL", "PIPKIN_API_KEY_ENV"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("OPENAI_MODEL", "gpt-5.1")
+	if err := os.WriteFile(path, []byte(`{"provider":"openai","model":"gpt-5.1","base_url":"https://api.openai.com/v1","api_key_env":"OPENAI_API_KEY","provider_profile":"saved"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PIPKIN_PROVIDER", "anthropic")
+	c := loadConfig()
+	if c.configError != nil || c.Model != "claude-sonnet-4-6" || c.BaseURL != "https://api.anthropic.com/v1" || c.APIKeyEnv != "ANTHROPIC_API_KEY" {
+		t.Fatalf("wrong routing: %+v", c)
+	}
+	t.Setenv("PIPKIN_BASE_URL", "https://api.openai.com/v1")
+	if loadConfig().configError == nil {
+		t.Fatal("accepted cross-provider URL")
+	}
+	t.Setenv("PIPKIN_BASE_URL", "http://localhost:1234/v1")
+	t.Setenv("PIPKIN_MODEL", "custom-model")
+	if c := loadConfig(); c.configError != nil || c.Model != "custom-model" {
+		t.Fatalf("custom routing: %+v", c)
+	}
+}

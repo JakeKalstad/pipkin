@@ -610,8 +610,7 @@
       <p class="meta">Set <code>"editor": "vscodium"</code> to open terminal edits in VSCodium across workspaces, or use
         <code>"auto"</code> to follow <code>VISUAL</code> and <code>EDITOR</code>.</p>
       {{if .ProfileRevision}}<form method="post" action="/profiles">
-        <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="revision"
-          value="{{.ProfileRevision}}">
+        <input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="revision" value="{{.ProfileRevision}}">
         <label for="profile-settings">Profile settings (JSON)</label>
         <textarea id="profile-settings" name="profiles" rows="24" spellcheck="false"
           style="font-family:monospace">{{.ProfileDraft}}</textarea>
@@ -786,8 +785,7 @@
     <div class="columns">
       <section>
         <div class="card">
-          <form id="submit-delivery" action="/submit" method="post"><input type="hidden" name="csrf"
-              value="{{.Token}}">{{if .ShowHidden}}<input type="hidden" name="show_hidden" value="1">{{end}}<h2>Choose
+          <form id="submit-delivery" action="/submit" method="post"><input type="hidden" name="csrf" value="{{.Token}}">{{if .ShowHidden}}<input type="hidden" name="show_hidden" value="1">{{end}}<h2>Choose
               files and folders</h2>
             <div class="toolbar"><input type="search" id="file-search" aria-label="Filter files by path"
                 placeholder="Filter files by path"><button type="button" class="secondary" id="all">Select matching
@@ -982,8 +980,7 @@
     </div>
     {{if .Files}}<div class="card">
       <div class="actions">
-        <form class="inline" method="post" action="/decision"><input type="hidden" name="revision"
-            value="{{.ReviewRevision}}"><input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden"
+        <form class="inline" method="post" action="/decision"><input type="hidden" name="revision" value="{{.ReviewRevision}}"><input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden"
             name="job" value="{{.Job}}"><input type="hidden" name="mode" value="{{.Mode}}"><button name="action"
             value="approve-all">Approve all</button> <button class="danger" name="action" value="reject-all">Reject
             all</button></form>
@@ -994,12 +991,10 @@
       <div class="filehead">
         <h2>{{.Path}} <span class="status">{{.Status}}</span> <span class="status">{{if .Applied}}Copied{{else if
             .Decision}}{{.Decision}}{{else}}Pending{{end}}</span></h2>
-        <form method="post" action="/decision" class="actions"><input type="hidden" name="revision"
-            value="{{$.ReviewRevision}}"><input type="hidden" name="csrf" value="{{$.Token}}"><input type="hidden"
+        <form method="post" action="/decision" class="actions"><input type="hidden" name="revision" value="{{$.ReviewRevision}}"><input type="hidden" name="csrf" value="{{$.Token}}"><input type="hidden"
             name="job" value="{{$.Job}}"><input type="hidden" name="path" value="{{.Path}}"><input type="hidden"
-            name="mode" value="{{$.Mode}}"><button name="action" value="approve" class="{{if eq .Decision "
-            approved"}}decision-current{{end}}" {{if .Applied}}disabled{{end}}>Approve</button><button name="action"
-            value="reject" class="danger {{if eq .Decision " rejected"}}decision-current{{end}}" {{if
+            name="mode" value="{{$.Mode}}"><button name="action" value="approve" class="{{if eq .Decision "approved"}}decision-current{{end}}" {{if .Applied}}disabled{{end}}>Approve</button><button name="action"
+            value="reject" class="danger {{if eq .Decision "rejected"}}decision-current{{end}}" {{if
             .Applied}}disabled{{end}}>Reject</button><button name="action" value="reset" class="secondary" {{if
             .Applied}}disabled{{end}}>Reset</button></form>
       </div>
@@ -1046,13 +1041,11 @@
         data-dir="1" {{if .Ignored}}data-ignored="1" {{end}} {{if .Selected}}checked{{end}}>{{.Name}}/</label> <a
       class="meta" href="/git?path={{.Rel}}" aria-label="Git history for {{.Rel}}">Git</a></summary>{{range
   .Children}}{{template "tree" .}}{{end}}
-</details>{{else}}<div class="leaf {{if .Ignored}}ignored{{end}}"><label><input type="checkbox" name="files"
-      value="{{.Rel}}" {{if .Ignored}}data-ignored="1" {{end}} {{if .Selected}}checked{{end}}>{{.Name}}{{if .Ignored}}
+</details>{{else}}<div class="leaf {{if .Ignored}}ignored{{end}}"><label><input type="checkbox" name="files" value="{{.Rel}}" {{if .Ignored}}data-ignored="1" {{end}} {{if .Selected}}checked{{end}}>{{.Name}}{{if .Ignored}}
     (ignored){{end}}</label> <a class="meta" href="/git?path={{.Rel}}" aria-label="Git history for {{.Rel}}">Git</a>{{if
   .Spreadsheet}} <a class="meta" href="/workbook?file={{.Rel}}">Open spreadsheet</a>{{end}}</div>{{end}}{{end}}
 
 {{define "context-tree"}}{{if .Dir}}{{if .Children}}<details>
   <summary>{{.Name}}/</summary>{{range .Children}}{{template "context-tree" .}}{{end}}
-</details>{{end}}{{else}}<div class="leaf {{if .Ignored}}ignored{{end}}"><label><input type="checkbox" name="files"
-      value="{{.Rel}}" {{if .Selected}}checked{{end}}>{{.Name}}{{if .Ignored}} (ignored){{end}}</label></div>
+</details>{{end}}{{else}}<div class="leaf {{if .Ignored}}ignored{{end}}"><label><input type="checkbox" name="files" value="{{.Rel}}" {{if .Selected}}checked{{end}}>{{.Name}}{{if .Ignored}} (ignored){{end}}</label></div>
 {{end}}{{end}}
