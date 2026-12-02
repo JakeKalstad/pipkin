@@ -50,7 +50,8 @@ class Terminal:
         self.master, slave = pty.openpty()
         self.pending = b""
         try:
-            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 34, 120, 0, 0))
+            fcntl.ioctl(slave, termios.TIOCSWINSZ,
+                        struct.pack("HHHH", 34, 120, 0, 0))
             self.process = start(stdin=slave, stdout=slave, stderr=slave)
         except Exception:
             os.close(self.master)
@@ -76,7 +77,8 @@ class Terminal:
                     f"Waiting for {text!r}. Terminal output: {self.pending[-6000:]!r}"
                 ) from error
             if not chunk:
-                raise AssertionError(f"Terminal closed before {text!r}: {self.pending!r}")
+                raise AssertionError(
+                    f"Terminal closed before {text!r}: {self.pending!r}")
             self.pending += chunk
         _, _, self.pending = self.pending.partition(marker)
 
@@ -143,9 +145,11 @@ class PipkinEndToEnd(unittest.TestCase):
                     if fields["prompt"] != PROMPT.encode() or fields["model"] != b"test-model":
                         raise ValueError("Wrong prompt or model")
                     with ZipFile(io.BytesIO(fields["file"])) as archive:
-                        contents = {name: archive.read(name) for name in archive.namelist()}
+                        contents = {name: archive.read(
+                            name) for name in archive.namelist()}
                     if contents != {name: value.encode() for name, value in ORIGINAL.items()}:
-                        raise ValueError(f"Wrong ZIP contents: {list(contents)}")
+                        raise ValueError(
+                            f"Wrong ZIP contents: {list(contents)}")
                 except (KeyError, OSError, ValueError) as error:
                     self.send_error(400, str(error))
                     return
@@ -162,7 +166,8 @@ class PipkinEndToEnd(unittest.TestCase):
                 pass
 
         self.provider = ThreadingHTTPServer(("127.0.0.1", 0), DummyProvider)
-        thread = threading.Thread(target=self.provider.serve_forever, daemon=True)
+        thread = threading.Thread(
+            target=self.provider.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(self.provider.server_close)
         self.addCleanup(thread.join, TIMEOUT)
@@ -180,12 +185,15 @@ class PipkinEndToEnd(unittest.TestCase):
 
     def assert_workspace(self, alpha):
         self.assertEqual((self.project / "alpha.txt").read_text(), alpha)
-        self.assertEqual((self.project / "beta.txt").read_text(), ORIGINAL["beta.txt"])
-        self.assertEqual((self.project / "unselected.txt").read_text(), "Leave this alone\n")
+        self.assertEqual(
+            (self.project / "beta.txt").read_text(), ORIGINAL["beta.txt"])
+        self.assertEqual(
+            (self.project / "unselected.txt").read_text(), "Leave this alone\n")
 
     def test_terminal_edits_standard_instructions(self):
         editor = self.project.parent / "test-editor"
-        editor.write_text('#!/bin/sh\ngrep -q "^name:" "$1" && exit 0\nprintf "\\nUse targeted tests.\\n" >> "$1"\n')
+        editor.write_text(
+            '#!/bin/sh\ngrep -q "^name:" "$1" && exit 0\nprintf "\\nUse targeted tests.\\n" >> "$1"\n')
         editor.chmod(0o700)
         self.env["VISUAL"] = str(editor)
         terminal = Terminal(self.start)
@@ -202,7 +210,8 @@ class PipkinEndToEnd(unittest.TestCase):
         terminal.expect("python-execution (bundled)")
         terminal.send("\r")
         terminal.expect("Saved AGENTS.md")
-        self.assertIn("Use targeted tests.", (self.project / "AGENTS.md").read_text())
+        self.assertIn("Use targeted tests.",
+                      (self.project / "AGENTS.md").read_text())
         terminal.send("nreview-migrations\r")
         terminal.expect("Saved .agents/skills/review-migrations/SKILL.md")
         skill = self.project / ".agents/skills/review-migrations/SKILL.md"
@@ -219,7 +228,8 @@ class PipkinEndToEnd(unittest.TestCase):
                 site = {"title": "Usage guide", "pages": [
                     {"slug": "index", "title": "Overview", "markdown": "# Overview"},
                 ]}
-                response = {"choices": [{"message": {"content": json.dumps(site)}}]}
+                response = {"choices": [
+                    {"message": {"content": json.dumps(site)}}]}
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
@@ -256,8 +266,10 @@ class PipkinEndToEnd(unittest.TestCase):
 
         class TextProvider(BaseHTTPRequestHandler):
             def do_POST(self):
-                requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-                reply = {"choices": [{"message": {"content": "Standalone answer"}}]}
+                requests.append(json.loads(self.rfile.read(
+                    int(self.headers["Content-Length"]))))
+                reply = {"choices": [
+                    {"message": {"content": "Standalone answer"}}]}
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
@@ -301,16 +313,19 @@ class PipkinEndToEnd(unittest.TestCase):
         terminal.expect("Conversation deleted.")
         terminal.send("qq")
         self.assertEqual(terminal.process.wait(timeout=TIMEOUT), 0)
-        self.assertEqual(requests[0]["messages"][-1]["content"], "First line\nSecond line")
+        self.assertEqual(requests[0]["messages"][-1]
+                         ["content"], "First line\nSecond line")
         attachment = requests[1]["messages"][-1]["content"].splitlines()[-1]
-        self.assertEqual(json.loads(attachment), {"path": "alpha.txt", "text": ORIGINAL["alpha.txt"]})
+        self.assertEqual(json.loads(attachment), {
+                         "path": "alpha.txt", "text": ORIGINAL["alpha.txt"]})
         self.assertFalse((self.output / "jobs").exists())
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "requires xdg-open")
     def test_terminal_opens_output_folder(self):
         command = self.project.parent / "xdg-open"
         captured = self.project.parent / "opened"
-        command.write_text('#!/bin/sh\nprintf "%s" "$1" > "$PIPKIN_TEST_OPENED"\n')
+        command.write_text(
+            '#!/bin/sh\nprintf "%s" "$1" > "$PIPKIN_TEST_OPENED"\n')
         command.chmod(0o700)
         self.env["PATH"] = str(command.parent) + os.pathsep + self.env["PATH"]
         self.env["PIPKIN_TEST_OPENED"] = str(captured)
@@ -342,7 +357,8 @@ class PipkinEndToEnd(unittest.TestCase):
 
     def test_terminal_edits_text_from_preview(self):
         editor = self.project.parent / "codium"
-        editor.write_text('#!/bin/sh\n[ "$#" -eq 2 ] && [ "$1" = "--wait" ] || exit 1\nprintf "Manual edit\\n" > "$2"\n')
+        editor.write_text(
+            '#!/bin/sh\n[ "$#" -eq 2 ] && [ "$1" = "--wait" ] || exit 1\nprintf "Manual edit\\n" > "$2"\n')
         editor.chmod(0o700)
         self.env["PATH"] = str(editor.parent) + os.pathsep + self.env["PATH"]
         self.env["VISUAL"] = "/unused/fallback-editor"
@@ -359,7 +375,8 @@ class PipkinEndToEnd(unittest.TestCase):
         terminal.expect("Saved alpha.txt")
         terminal.send("q")
         self.assertEqual(terminal.process.wait(timeout=TIMEOUT), 0)
-        self.assertEqual((self.project / "alpha.txt").read_text(), "Manual edit\n")
+        self.assertEqual(
+            (self.project / "alpha.txt").read_text(), "Manual edit\n")
 
     def test_terminal_edits_xlsx_in_grid(self):
         import importlib.util
@@ -423,8 +440,10 @@ class PipkinEndToEnd(unittest.TestCase):
         terminal.expect("Saved:")
         terminal.send("q")
         self.assertEqual(terminal.process.wait(timeout=TIMEOUT), 0)
-        self.assertEqual(source.read_text(), 'name,note\nAlice,"hello, world"\n')
-        self.assertEqual((self.project / "0-edited.csv").read_text(), 'name,note\nAlice,"revised, note"\n')
+        self.assertEqual(source.read_text(),
+                         'name,note\nAlice,"hello, world"\n')
+        self.assertEqual((self.project / "0-edited.csv").read_text(),
+                         'name,note\nAlice,"revised, note"\n')
 
     def test_terminal_select_one(self):
         folder = self.project / "folder"
@@ -454,7 +473,8 @@ class PipkinEndToEnd(unittest.TestCase):
         terminal = Terminal(self.start)
         self.addCleanup(terminal.close)
         terminal.expect("Parcel the otter")
-        terminal.expect("\x1b]8;;https://langfuse.example.test\x1b\\ Langfuse: https://langfuse.example.test")
+        terminal.expect(
+            "\x1b]8;;https://langfuse.example.test\x1b\\ Langfuse: https://langfuse.example.test")
         # Drop the initial selection and select only the first two files.
         terminal.send("n j ")
         terminal.expect("2 files selected")
@@ -532,7 +552,8 @@ class PipkinEndToEnd(unittest.TestCase):
 
     def test_terminal_advertises_agentic_shortcut(self):
         config = Path(self.env["PIPKIN_CONFIG"])
-        config.write_text(json.dumps({"provider": "vllm", "model": "local-model"}))
+        config.write_text(json.dumps(
+            {"provider": "vllm", "model": "local-model"}))
         terminal = Terminal(self.start)
         self.addCleanup(terminal.close)
         terminal.expect("p Prompt · P Agentic")
@@ -555,7 +576,8 @@ class PipkinEndToEnd(unittest.TestCase):
         terminal.expect("Parcel the otter")
         terminal.send("n j p" + PROMPT + "\r")
         terminal.expect("Provider returned identical files")
-        terminal.expect("Langfuse export failed: set LANGFUSE_BASE_URL or langfuse_url")
+        terminal.expect(
+            "Langfuse export failed: set LANGFUSE_BASE_URL or langfuse_url")
         terminal.send("q")
         self.assertEqual(terminal.process.wait(timeout=TIMEOUT), 0)
         self.assert_workspace(ORIGINAL["alpha.txt"])
@@ -599,7 +621,8 @@ class PipkinEndToEnd(unittest.TestCase):
         terminal.expect("Profiles saved")
         settings = json.loads(config.read_text())
         self.assertEqual(settings["provider_profile"], "alpha")
-        self.assertEqual(settings["provider_profiles"]["beta"]["system_prompt"], "Beta guidance")
+        self.assertEqual(settings["provider_profiles"]
+                         ["beta"]["system_prompt"], "Beta guidance")
         terminal.send("q")
         self.assertEqual(terminal.process.wait(timeout=TIMEOUT), 0)
 
@@ -620,7 +643,8 @@ class PipkinEndToEnd(unittest.TestCase):
         process = self.start("--web", stdout=log, stderr=log)
 
         def request(path, form=None, location=False):
-            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            connection = http.client.HTTPConnection(
+                "127.0.0.1", port, timeout=2)
             try:
                 if form is None:
                     connection.request("GET", path)
@@ -676,21 +700,26 @@ class PipkinEndToEnd(unittest.TestCase):
         self.assertIn('class="diff-line hunk">@@', page)
         job = parse_qs(urlsplit(review_url).query)["job"][0]
         review = {"csrf": token[1], "job": job}
-        self.assertEqual(request("/copy", dict(review, confirm="COPY"))[0], 409)
+        self.assertEqual(
+            request("/copy", dict(review, confirm="COPY"))[0], 409)
         self.assertIn('id="jump-file"', page)
         self.assertIn('id="pending-only"', page)
-        status, redirect = request("/decision", dict(review, action="approve", path="alpha.txt"), location=True)
+        status, redirect = request(
+            "/decision", dict(review, action="approve", path="alpha.txt"), location=True)
         self.assertEqual(status, 303)
         self.assertTrue(redirect.endswith("#file-1"), redirect)
         status, draft = request("/?" + urlencode({"from": job}))
         self.assertEqual(status, 200)
         self.assertIn(f">{PROMPT}</textarea>", draft)
         self.assertRegex(draft, r'name="files" value="alpha\.txt"[^>]*checked')
-        self.assertNotRegex(draft, r'name="files" value="unselected\.txt"[^>]*checked')
-        self.assertEqual(request("/decision", dict(review, action="reject", path="beta.txt"))[0], 303)
+        self.assertNotRegex(
+            draft, r'name="files" value="unselected\.txt"[^>]*checked')
+        self.assertEqual(
+            request("/decision", dict(review, action="reject", path="beta.txt"))[0], 303)
         self.assertEqual(request("/copy", review)[0], 400)
         self.assert_workspace(ORIGINAL["alpha.txt"])
-        self.assertEqual(request("/copy", dict(review, confirm="COPY"))[0], 303)
+        self.assertEqual(
+            request("/copy", dict(review, confirm="COPY"))[0], 303)
         self.assert_workspace(PROPOSED["alpha.txt"])
 
     def test_snippet_uses_project_environment_and_archive_provider(self):
@@ -698,7 +727,8 @@ class PipkinEndToEnd(unittest.TestCase):
 
         class SnippetProvider(BaseHTTPRequestHandler):
             def do_POST(self):
-                request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                request = json.loads(self.rfile.read(
+                    int(self.headers["Content-Length"])))
                 if self.path == "/api/public/otel/v1/traces":
                     traces.append(request)
                     self.send_response(200)
@@ -712,7 +742,8 @@ class PipkinEndToEnd(unittest.TestCase):
                     return
                 self.send_response(200)
                 self.end_headers()
-                self.wfile.write(b'{"choices":[{"message":{"content":"Snippet response"}}],"usage":{"prompt_tokens":20,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":8}}}')
+                self.wfile.write(
+                    b'{"choices":[{"message":{"content":"Snippet response"}}],"usage":{"prompt_tokens":20,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":8}}}')
 
             def log_message(self, format, *args):
                 pass
@@ -732,27 +763,36 @@ class PipkinEndToEnd(unittest.TestCase):
                     f"PIPKIN_MODEL=snippet-model\n"
                     f"PIPKIN_API_KEY_ENV=SNIPPET_KEY\nSNIPPET_KEY=snippet-key\n"
                 )
-                process = self.start("--snippet", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                out, err = process.communicate(b'{"system":"Explain code","user":"Explain this snippet"}', timeout=TIMEOUT)
+                process = self.start(
+                    "--snippet", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                out, err = process.communicate(
+                    b'{"system":"Explain code","user":"Explain this snippet"}', timeout=TIMEOUT)
                 self.assertEqual(process.returncode, 0, err)
                 self.assertEqual(out.strip(), b"Snippet response")
                 self.assertEqual(len(traces), 1)
                 span = traces[0]["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
                 self.assertEqual(span["name"], "pipkin-snippet")
-                attrs = {item["key"]: item["value"] for item in span["attributes"]}
-                self.assertEqual(attrs["pipkin.cached_tokens"]["intValue"], "8")
+                attrs = {item["key"]: item["value"]
+                         for item in span["attributes"]}
+                self.assertEqual(
+                    attrs["pipkin.cached_tokens"]["intValue"], "8")
                 self.assertNotIn("Explain this snippet", json.dumps(traces))
                 self.assertNotIn("Snippet response", json.dumps(traces))
                 self.env["PIPKIN_LANGFUSE_CAPTURE_IO"] = "1"
-                process = self.start("--snippet", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                out, err = process.communicate(b'{"system":"Explain code","user":"Explain this snippet"}', timeout=TIMEOUT)
+                process = self.start(
+                    "--snippet", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                out, err = process.communicate(
+                    b'{"system":"Explain code","user":"Explain this snippet"}', timeout=TIMEOUT)
                 self.assertEqual(process.returncode, 0, err)
                 self.assertEqual(out.strip(), b"Snippet response")
                 self.assertEqual(len(traces), 2)
                 span = traces[1]["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
-                attrs = {item["key"]: item["value"] for item in span["attributes"]}
-                self.assertIn("Explain this snippet", attrs["langfuse.observation.input"]["stringValue"])
-                self.assertEqual(attrs["langfuse.observation.output"]["stringValue"], "Snippet response")
+                attrs = {item["key"]: item["value"]
+                         for item in span["attributes"]}
+                self.assertIn("Explain this snippet",
+                              attrs["langfuse.observation.input"]["stringValue"])
+                self.assertEqual(
+                    attrs["langfuse.observation.output"]["stringValue"], "Snippet response")
             finally:
                 server.shutdown()
                 thread.join(TIMEOUT)
@@ -760,7 +800,8 @@ class PipkinEndToEnd(unittest.TestCase):
     def test_mcp_dummy_client_submit_and_review(self):
         log = tempfile.TemporaryFile()
         self.addCleanup(log.close)
-        process = self.start("--mcp", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log)
+        process = self.start("--mcp", stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=log)
         request_id = 0
         output = b""
 
@@ -796,7 +837,8 @@ class PipkinEndToEnd(unittest.TestCase):
             self.assertFalse(call_result.get("isError", False), call_result)
             return json.loads(call_result["content"][0]["text"])
 
-        self.assertEqual(send("initialize", {"protocolVersion": "2024-11-05"})["serverInfo"]["name"], "pipkin")
+        self.assertEqual(send("initialize", {
+                         "protocolVersion": "2024-11-05"})["serverInfo"]["name"], "pipkin")
         send("notifications/initialized", {}, notification=True)
         tools = send("tools/list", {})["tools"]
         self.assertEqual({tool["name"] for tool in tools}, {
@@ -812,9 +854,11 @@ class PipkinEndToEnd(unittest.TestCase):
         submitted = result(call("pipkin_submit", **selection, prompt=PROMPT))
         self.assertTrue(Path(submitted["result"]).is_file())
         job = submitted["job"]
-        self.assertEqual(result(call("pipkin_jobs", root=str(self.project))), [job])
+        self.assertEqual(
+            result(call("pipkin_jobs", root=str(self.project))), [job])
         review = result(call("pipkin_review", job=job))
-        self.assertCountEqual([change["path"] for change in review["files"]], ORIGINAL)
+        self.assertCountEqual([change["path"]
+                              for change in review["files"]], ORIGINAL)
         disabled = call("pipkin_apply", job=job, file="alpha.txt")
         self.assertTrue(disabled["isError"])
         self.assertIn("apply disabled", disabled["content"][0]["text"])

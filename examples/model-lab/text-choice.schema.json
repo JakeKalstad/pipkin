@@ -1,1 +1,9 @@
-{"type":"string","x-pipkin-format":"text","enum":["PASS","FAIL","REVIEW"]}
+{
+    "type": "string",
+    "x-pipkin-format": "text",
+    "enum": [
+        "PASS",
+        "FAIL",
+        "REVIEW"
+    ]
+}

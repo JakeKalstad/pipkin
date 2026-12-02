@@ -30,7 +30,8 @@ def main() -> None:
     if any(not isinstance(name, str) or not name.isidentifier() for name in stages):
         raise ValueError("invalid stage name")
     if len(set(stages)) != len(stages) or stages[-1] != gate:
-        raise ValueError("delivery graph requires unique stages and a final archive gate")
+        raise ValueError(
+            "delivery graph requires unique stages and a final archive gate")
 
     graph = StateGraph(Delivery)
     for name in stages:
