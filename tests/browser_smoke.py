@@ -79,7 +79,7 @@ def main():
                         return page.goto(url+path).status
                     errors = []
                     page.on('pageerror', lambda error: errors.append(str(error)))
-                    paths = ['/', '/project', '/prompt', '/workbook?file=budget.csv', '/instructions', '/profiles',
+                    paths = ['/', '/overview', '/models', '/settings', '/experiments', '/project', '/prompt', '/workbook?file=budget.csv', '/instructions', '/profiles',
                              '/help', '/model-lab?group=compute', '/model-lab?group=train', '/model-lab?group=use']
                     for width in (1440, 390):
                         page.set_viewport_size({'width': width, 'height': 900})
@@ -152,7 +152,7 @@ def main():
                         for width in (1440, 390):
                             page.set_viewport_size(
                                 {'width': width, 'height': 900})
-                            for path, name in [('/', 'workspace'), ('/model-lab?group=compute', 'compute')]:
+                            for path, name in [('/', 'workspace'), ('/overview', 'overview'), ('/models', 'models'), ('/settings', 'settings'), ('/experiments', 'experiments'), ('/model-lab?group=compute', 'compute')]:
                                 navigate(path)
                                 page.screenshot(
                                     path=str(dest/f'{name}-{width}.png'))

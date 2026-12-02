@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -34,14 +35,19 @@ type ProviderProfile struct {
 }
 
 type Config struct {
-	FreePromptTools    []string                   `json:"free_prompt_tools,omitempty"`
-	SystemPrompt       string                     `json:"system_prompt,omitempty"`
-	ProviderProfile    string                     `json:"provider_profile,omitempty"`
-	ProviderProfiles   map[string]ProviderProfile `json:"provider_profiles,omitempty"`
-	MaxOutputTokens    int                        `json:"max_output_tokens,omitempty"`
-	configError        error
-	instructionRequest instructionSettings
-	instructionText    string
+	WorkflowBudget       WorkflowBudget        `json:"workflow_budget,omitempty"`
+	TokenPrices          map[string]TokenRates `json:"token_prices,omitempty"`
+	catalog              *modelCatalog
+	explicitStageModel   bool
+	explicitAgentProfile string
+	FreePromptTools      []string                   `json:"free_prompt_tools,omitempty"`
+	SystemPrompt         string                     `json:"system_prompt,omitempty"`
+	ProviderProfile      string                     `json:"provider_profile,omitempty"`
+	ProviderProfiles     map[string]ProviderProfile `json:"provider_profiles,omitempty"`
+	MaxOutputTokens      int                        `json:"max_output_tokens,omitempty"`
+	configError          error
+	instructionRequest   instructionSettings
+	instructionText      string
 
 	AgentProfile    string                  `json:"agent_profile,omitempty"`
 	AgentProfiles   map[string]AgentProfile `json:"agent_profiles,omitempty"`
@@ -190,6 +196,9 @@ func configPath() string {
 	return filepath.Join(h, ".config", "pipkin", "config.json")
 }
 func (c Config) hostedArchive(agentic bool) bool {
+	if c.WorkflowBudget.enabled() {
+		return false
+	}
 	if c.Provider == "openai-archive" {
 		return true
 	}
@@ -309,6 +318,38 @@ func loadProviderConfig(selectedProfile string) Config {
 	if c.MaxContextBytes <= 0 {
 		c.MaxContextBytes = 160000
 	}
+	// Explicit run-wide ceilings also apply to named profiles. They are
+	// maximums, never a way to silently expand a profile's configured limit.
+	for _, setting := range []struct {
+		name  string
+		value *int
+	}{
+		{"PIPKIN_MAX_CONTEXT_BYTES", &c.MaxContextBytes}, {"PIPKIN_MAX_OUTPUT_TOKENS", &c.MaxOutputTokens},
+	} {
+		if raw := strings.TrimSpace(os.Getenv(setting.name)); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n <= 0 {
+				if c.configError == nil {
+					c.configError = fmt.Errorf("%s must be a positive integer", setting.name)
+				}
+			} else if *setting.value <= 0 || n < *setting.value {
+				*setting.value = n
+			}
+		}
+	}
+	if err := c.WorkflowBudget.validate(); err != nil && c.configError == nil {
+		c.configError = err
+	}
+	for name, r := range c.TokenPrices {
+		if !r.valid() && c.configError == nil {
+			c.configError = fmt.Errorf("invalid token prices for %s", name)
+		}
+	}
+	if os.Getenv("PIPKIN_TRUST_CATALOG_PRICES") == "1" {
+		if snapshot, err := readCatalog(catalogPath()); err == nil {
+			c.catalog = &snapshot
+		}
+	}
 	return c
 }
 func (a *App) selectedFiles() ([]*Node, error) {
@@ -331,56 +372,68 @@ func (a *App) selectedFiles() ([]*Node, error) {
 	return out, walk(a.root)
 }
 func writeZip(root string, files []*Node, dest string) error {
-	f, e := os.CreateTemp(filepath.Dir(dest), ".pipkin-zip-*")
-	if e != nil {
-		return e
+	f, err := os.CreateTemp(filepath.Dir(dest), ".pipkin-zip-*")
+	if err != nil {
+		return err
 	}
 	defer os.Remove(f.Name())
+	defer f.Close()
 	w := zip.NewWriter(f)
-	for _, n := range files {
-		if !safeRel(n.rel) || !hiddenPathAllowed(filepath.Clean(n.rel), n.includeHidden) {
+	seen := map[string]bool{}
+	var total int64
+	// Sort a copy so identical selections produce a stable archive and prompt prefix.
+	ordered := append([]*Node(nil), files...)
+	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].rel < ordered[j].rel })
+	for _, n := range ordered {
+		rel := filepath.ToSlash(n.rel)
+		if !safeArchivePath(rel, false) || !hiddenPathAllowed(rel, n.includeHidden) || seen[rel] {
 			continue
 		}
-		src := filepath.Join(root, n.rel)
-		info, e := statSelectedPath(root, filepath.Clean(n.rel))
-		if e != nil {
-			w.Close()
-			f.Close()
-			return e
+		if len(seen) >= 10000 {
+			return errors.New("ZIP exceeds 10000 files")
+		}
+		info, err := statSelectedPath(root, rel)
+		if err != nil {
+			return err
 		}
 		if !info.Mode().IsRegular() {
 			continue
 		}
-		z, e := w.CreateHeader(&zip.FileHeader{Name: filepath.ToSlash(n.rel), Method: zip.Deflate})
-		if e != nil {
-			w.Close()
-			f.Close()
-			return e
+		if info.Size() > 8<<20 || info.Size() > (256<<20)-total {
+			return fmt.Errorf("ZIP size limit exceeded by %s", rel)
 		}
-		in, e := os.Open(src)
-		if e != nil {
-			w.Close()
-			f.Close()
-			return e
+		in, err := openCheckedFile(filepath.Join(root, rel), info)
+		if err != nil {
+			return err
 		}
-		_, e = io.Copy(z, in)
-		in.Close()
-		if e != nil {
-			w.Close()
-			f.Close()
-			return e
+		z, err := w.CreateHeader(&zip.FileHeader{Name: rel, Method: zip.Deflate})
+		if err != nil {
+			in.Close()
+			return err
 		}
+		limit := min(int64(8<<20), (256<<20)-total)
+		count, err := io.Copy(z, io.LimitReader(in, limit+1))
+		err = errors.Join(err, in.Close())
+		if err != nil {
+			return err
+		}
+		if count > limit || count != info.Size() {
+			return fmt.Errorf("file size changed or ZIP limit exceeded: %s", rel)
+		}
+		total += count
+		seen[rel] = true
 	}
-	if e := w.Close(); e != nil {
-		f.Close()
-		return e
+	if len(seen) == 0 {
+		return errors.New("no regular files selected for ZIP")
 	}
-	if e = f.Sync(); e != nil {
-		f.Close()
-		return e
+	if err := w.Close(); err != nil {
+		return err
 	}
-	if e = f.Close(); e != nil {
-		return e
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
 	}
 	return os.Rename(f.Name(), dest)
 }
@@ -493,8 +546,14 @@ func (a *App) submit(ctx context.Context, prompt string) error {
 	return workflowSendConfigured(ctx, a.cwd, files, prompt, a.agentic, a.cfg)
 }
 func sendMultipart(ctx context.Context, cfg Config, input, output, prompt string) (err error) {
+	if cfg.configError != nil {
+		return cfg.configError
+	}
 	if cfg.Endpoint == "" {
 		return errors.New("configure endpoint in ~/.config/pipkin/config.json")
+	}
+	if e := validateAPIURL(cfg.Endpoint); e != nil {
+		return e
 	}
 	req, closeFile, e := archiveMultipartRequest(ctx, cfg.Endpoint, input, filepath.Base(input), [][2]string{{"prompt", prompt}, {"model", cfg.Model}})
 	if e != nil {
@@ -506,7 +565,7 @@ func sendMultipart(ctx context.Context, cfg Config, input, output, prompt string
 	}
 	var traceReply string
 	defer recordLLMCall(ctx, cfg, "multipart", nil, &err, prompt, &traceReply)()
-	resp, e := http.DefaultClient.Do(req)
+	resp, e := providerHTTP.Do(req)
 	if e != nil {
 		return e
 	}
@@ -584,8 +643,17 @@ func chatCompletion(ctx context.Context, cfg Config, system, user string, job *W
 }
 
 func completeMessages(ctx context.Context, cfg Config, system string, messages []chatMessage, job *WorkflowJob) (_ string, err error) {
+	if cfg.configError != nil {
+		return "", cfg.configError
+	}
+	if err := validateProviderRouting(cfg); err != nil {
+		return "", err
+	}
 	if strings.TrimSpace(cfg.Model) == "" {
 		return "", errors.New("set model in Pipkin config or PIPKIN_MODEL")
+	}
+	if err := checkTextBudget(cfg, system, messages); err != nil {
+		return "", err
 	}
 	key := os.Getenv(cfg.APIKeyEnv)
 	if key == "" && (cfg.Provider != "vllm" || cfg.APIKeyEnv != "") {
@@ -615,6 +683,13 @@ func completeMessages(ctx context.Context, cfg Config, system string, messages [
 			} else {
 				payload["max_tokens"] = cfg.MaxOutputTokens
 			}
+		}
+	}
+	// Use JSON mode only for the official OpenAI edit contract; gateways and
+	// free conversations keep their existing protocol.
+	if ctx.Value(outputSchemaKey{}) != nil && os.Getenv("PIPKIN_OPENAI_JSON_MODE") != "0" && (cfg.Provider == "openai" || cfg.Provider == "openai-archive") {
+		if u, e := url.Parse(cfg.BaseURL); e == nil && u.Host == "api.openai.com" && u.Scheme == "https" {
+			payload["response_format"] = map[string]string{"type": "json_object"}
 		}
 	}
 	payload["messages"] = messages
@@ -651,8 +726,11 @@ func completeMessages(ctx context.Context, cfg Config, system string, messages [
 		}
 		traceInput = input.String()
 	}
+	if e := admitTextCall(ctx, cfg, job, len(data)); e != nil {
+		return "", e
+	}
 	defer recordLLMCall(ctx, cfg, operation, job, &err, traceInput, &traceReply)()
-	resp, e := http.DefaultClient.Do(req)
+	resp, e := providerHTTP.Do(req)
 	if e != nil {
 		return "", e
 	}
@@ -669,13 +747,14 @@ func completeMessages(ctx context.Context, cfg Config, system string, messages [
 	}
 	if cfg.Provider == "anthropic" {
 		var result struct {
+			Model      string `json:"model"`
 			Content    []struct{ Type, Text string }
 			StopReason string `json:"stop_reason"`
-			Usage      struct {
-				Input      int `json:"input_tokens"`
-				Output     int `json:"output_tokens"`
-				CacheRead  int `json:"cache_read_input_tokens"`
-				CacheWrite int `json:"cache_creation_input_tokens"`
+			Usage      *struct {
+				Input      *int `json:"input_tokens"`
+				Output     *int `json:"output_tokens"`
+				CacheRead  *int `json:"cache_read_input_tokens"`
+				CacheWrite *int `json:"cache_creation_input_tokens"`
 			}
 		}
 		if err := json.Unmarshal(answer, &result); err != nil {
@@ -688,8 +767,19 @@ func completeMessages(ctx context.Context, cfg Config, system string, messages [
 			}
 		}
 		traceReply = content.String()
-		u := result.Usage
-		recordUsage(ctx, job, u.Input+u.CacheRead+u.CacheWrite, u.Output, u.CacheRead)
+		if u := result.Usage; u != nil && u.Input != nil && u.Output != nil {
+			read, write := 0, 0
+			if u.CacheRead != nil {
+				read = *u.CacheRead
+			}
+			if u.CacheWrite != nil {
+				write = *u.CacheWrite
+			}
+			recordModelResponse(job, result.Model, u.CacheRead != nil && u.CacheWrite != nil)
+			if *u.Input >= 0 && read >= 0 && write >= 0 && *u.Input <= 1<<30 && read <= 1<<30 && write <= 1<<30 {
+				recordUsageDetailed(ctx, job, *u.Input+read+write, *u.Output, read, write)
+			}
+		}
 		switch result.StopReason {
 		case "max_tokens", "refusal", "model_context_window_exceeded":
 			return "", fmt.Errorf("LLM response incomplete: %s", result.StopReason)
@@ -700,11 +790,12 @@ func completeMessages(ctx context.Context, cfg Config, system string, messages [
 		return strings.TrimSpace(traceReply), nil
 	}
 	var result struct {
-		Usage struct {
-			Input   int `json:"prompt_tokens"`
-			Output  int `json:"completion_tokens"`
+		Model string `json:"model"`
+		Usage *struct {
+			Input   *int `json:"prompt_tokens"`
+			Output  *int `json:"completion_tokens"`
 			Details struct {
-				Cached int `json:"cached_tokens"`
+				Cached *int `json:"cached_tokens"`
 			} `json:"prompt_tokens_details"`
 		} `json:"usage"`
 		Choices []struct {
@@ -717,10 +808,17 @@ func completeMessages(ctx context.Context, cfg Config, system string, messages [
 	if e := json.Unmarshal(answer, &result); e != nil {
 		return "", e
 	}
+	if u := result.Usage; u != nil && u.Input != nil && u.Output != nil {
+		cached := 0
+		if u.Details.Cached != nil {
+			cached = *u.Details.Cached
+		}
+		recordModelResponse(job, result.Model, u.Details.Cached != nil)
+		recordUsage(ctx, job, *u.Input, *u.Output, cached)
+	}
 	if len(result.Choices) == 0 {
 		return "", errors.New("LLM returned no choices")
 	}
-	recordUsage(ctx, job, result.Usage.Input, result.Usage.Output, result.Usage.Details.Cached)
 	choice := result.Choices[0]
 	traceReply = choice.Message.Content
 	if choice.FinishReason == "length" || choice.FinishReason == "content_filter" {
@@ -734,9 +832,14 @@ func completeMessages(ctx context.Context, cfg Config, system string, messages [
 }
 
 func recordUsage(ctx context.Context, job *WorkflowJob, input, output, cached int) {
-	if job == nil {
+	recordUsageDetailed(ctx, job, input, output, cached, 0)
+}
+func recordUsageDetailed(ctx context.Context, job *WorkflowJob, input, output, cached, write int) {
+	if job == nil || (input == 0 && output == 0) || input < 0 || output < 0 || cached < 0 || write < 0 || cached > input || write > input-cached || input > 1<<30 || output > 1<<30 {
 		return
 	}
+	job.usageReports++
+	job.CacheWriteTokens += write
 	job.InputTokens += input
 	job.OutputTokens += output
 	job.CachedTokens += cached
@@ -903,7 +1006,7 @@ func sendOpenAI(ctx context.Context, cfg Config, root, input, output, prompt str
 	if activeErr != nil {
 		return activeErr
 	}
-	if job != nil {
+	if job != nil && !job.Agentic {
 		job.Model = cfg.Model
 	}
 	ctx = context.WithValue(ctx, outputSchemaKey{}, editOutputSchema)
@@ -945,14 +1048,16 @@ func sendOpenAI(ctx context.Context, cfg Config, root, input, output, prompt str
 	changes, err := decodeChanges(content)
 	if err != nil {
 		first := content
+		markRejectedOutput(job)
 		emit(ctx, workflowEvent{Type: "status", Message: "Model reply did not match the edit format. Retrying once."})
 		// Append the format reminder; keep system and file prefix identical for provider caches.
-		content, err = chatCompletion(ctx, cfg, system, user+retryNotice, job)
+		content, err = chatCompletion(context.WithValue(ctx, retryCallKey{}, "format"), cfg, system, user+retryNotice, job)
 		if err != nil {
 			return saveEditResponseText(output, first, "", fmt.Errorf("retry after invalid edit response: %w", err))
 		}
 		changes, err = decodeChanges(content)
 		if err != nil {
+			markRejectedOutput(job)
 			return saveEditResponseText(output, first, content, fmt.Errorf("%s / %s did not return edit JSON after two attempts. For a prose answer, use Free Prompt (f): %w", cfg.Provider, cfg.Model, err))
 		}
 	}
@@ -1185,6 +1290,9 @@ func runCLI(root, manifest, output, promptFile string, doLLM, showHidden bool, c
 	}
 	input := output
 	if doLLM {
+		if cfg.WorkflowBudget.enabled() {
+			return errors.New("workflow budgets require --workflow (not legacy --llm)")
+		}
 		if promptFile == "" {
 			return errors.New("--prompt-file is required with --llm")
 		}
@@ -1256,6 +1364,20 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Pipkin environment:", err)
 		os.Exit(1)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "models" {
+		if err := runCatalog(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "Models:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "benchmark" {
+		if err := runBenchmark(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "Benchmark:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "model-lab" {
 		if err := runModelLab(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "Model Lab:", err)
@@ -1299,7 +1421,7 @@ func main() {
 	initialProject := flag.String("init-project", "", "initialise a repository with the chosen profile")
 	showVersion := flag.Bool("version", false, "print build version")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: pipkin [flags] [workspace]\n       pipkin model-lab --help")
+		fmt.Fprintln(os.Stderr, "Usage: pipkin [flags] [workspace]\n       pipkin model-lab --help\n       pipkin benchmark --help\n       pipkin models --help")
 		flag.PrintDefaults()
 	}
 	flag.Parse()

@@ -59,4 +59,6 @@ LISTEN_URL=http://127.0.0.1:8787</pre>
 <dt><code>pipkin_review(job)</code></dt><dd>Returns the saved job and reviewable file changes.</dd>
 <dt><code>pipkin_apply(job, file)</code></dt><dd>Applies one reviewed file after explicit approval. The server must be started with <code>PIPKIN_MCP_ALLOW_APPLY=1</code>.</dd>
 </dl></section>
+<section class="card"><h2>Model catalogues, budgets and experiments</h2><p>Open <a href="/models">Models</a> to refresh published model prices, discover account models and create profiles. Prices are estimates in USD per million tokens. Set <code>workflow_budget</code>, <code>token_prices</code> and <code>stage_providers</code> in Profiles. Run <code>pipkin benchmark --spec examples/benchmarks/experiment.json</code> for a dry run, then add <code>--confirm-send</code> to execute. Read a report using <code>pipkin benchmark --report /path/to/report.json</code>. See <code>docs/experiments.md</code> for the complete guide.</p></section>
 {{end}}
+

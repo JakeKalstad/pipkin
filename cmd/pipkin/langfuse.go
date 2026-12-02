@@ -27,6 +27,7 @@ type llmTraceKey struct{}
 type llmStageKey struct{}
 type llmCall struct {
 	name                  string
+	provider, model       string
 	start, end            time.Time
 	input, output, cached int
 	failed                bool
@@ -55,7 +56,8 @@ func boundedTraceText(text string) string {
 }
 
 func recordLLMCall(ctx context.Context, cfg Config, operation string, job *WorkflowJob, err *error, input string, output *string) func() {
-	call := llmCall{name: operation, start: time.Now()}
+	call := llmCall{name: operation, start: time.Now(), provider: cfg.Provider, model: cfg.Model}
+	var usageReports, cacheWrite int
 	capture := captureTraceIO(cfg)
 	if capture {
 		call.request = boundedTraceText(input)
@@ -65,6 +67,9 @@ func recordLLMCall(ctx context.Context, cfg Config, operation string, job *Workf
 	}
 	if job != nil {
 		call.input, call.output, call.cached = -job.InputTokens, -job.OutputTokens, -job.CachedTokens
+		usageReports = job.usageReports
+		cacheWrite = job.CacheWriteTokens
+		job.responseDetails = modelResponseDetails{}
 	}
 	return func() {
 		call.end, call.failed = time.Now(), *err != nil
@@ -75,6 +80,8 @@ func recordLLMCall(ctx context.Context, cfg Config, operation string, job *Workf
 			call.input += job.InputTokens
 			call.output += job.OutputTokens
 			call.cached += job.CachedTokens
+			finishModelCall(ctx, cfg, operation, job, err, call.start, int64(call.input), int64(call.output), int64(call.cached), int64(job.CacheWriteTokens-cacheWrite), job.usageReports > usageReports)
+			call.failed = *err != nil
 		}
 		if trace, ok := ctx.Value(llmTraceKey{}).(*llmTrace); ok {
 			trace.calls = append(trace.calls, call)
@@ -158,6 +165,19 @@ func reportLangfuse(cfg Config, job WorkflowJob, calls ...llmCall) error {
 	generation := func(spanName string, call llmCall) map[string]any {
 		span := makeSpan(spanName, "generation", call.start, call.end, call.failed, call.input, call.output, call.cached)
 		attrs := span["attributes"].([]any)
+		for i, a := range attrs {
+			m := a.(map[string]any)
+			switch m["key"] {
+			case "gen_ai.request.model":
+				if call.model != "" {
+					attrs[i] = attr("gen_ai.request.model", call.model)
+				}
+			case "pipkin.provider":
+				if call.provider != "" {
+					attrs[i] = attr("pipkin.provider", call.provider)
+				}
+			}
+		}
 		if call.request != "" {
 			attrs = append(attrs, attr("langfuse.observation.input", call.request))
 		}
@@ -201,7 +221,7 @@ func reportLangfuse(cfg Config, job WorkflowJob, calls ...llmCall) error {
 	req.SetBasicAuth(public, secret)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-langfuse-ingestion-version", "4")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := providerHTTP.Do(req)
 	if err != nil {
 		return err
 	}

@@ -40,7 +40,7 @@ func readWorkspaceText(root, rel string, showHidden bool, limit int) ([]byte, os
 	if info.Size() > int64(limit) {
 		return nil, nil, fmt.Errorf("file exceeds the %d-byte limit", limit)
 	}
-	file, err := os.Open(filepath.Join(root, rel))
+	file, err := openCheckedFile(filepath.Join(root, rel), info)
 	if err != nil {
 		return nil, nil, err
 	}

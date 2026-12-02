@@ -79,7 +79,7 @@ func TestAgenticWorkflowReviewsDraft(t *testing.T) {
 				t.Errorf("unexpected %s request: %+v", id, body)
 			}
 			passes <- id
-			fmt.Fprintf(w, "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":10},\"output\":[{\"type\":\"code_interpreter_call\",\"container_id\":%q}]}}\n\ndata: [DONE]\n\n", id)
+			fmt.Fprintf(w, "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":10,\"output_tokens\":0},\"output\":[{\"type\":\"code_interpreter_call\",\"container_id\":%q}]}}\n\ndata: [DONE]\n\n", id)
 		case strings.HasSuffix(r.URL.Path, "/files"):
 			fmt.Fprint(w, `{"data":[{"id":"input","path":"/mnt/data/project.zip","source":"user"},{"id":"draft","path":"/mnt/data/draft.zip","source":"user"},{"id":"result","path":"/mnt/data/revised-project.zip","source":"assistant"}]}`)
 		case strings.HasSuffix(r.URL.Path, "/files/result/content"):

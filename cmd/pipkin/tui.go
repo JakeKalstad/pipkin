@@ -342,7 +342,7 @@ func (a *App) chooseProvider(reader *bufio.Reader, restore func()) {
 	}
 	for {
 		height, _ := size()
-		lines := []string{" PIPKIN / MODEL", " ↑↓ choose  Enter select  e Edit profiles  Esc back"}
+		lines := []string{" PIPKIN / MODEL", " ↑↓ choose  Enter select  c Catalogue  e Edit profiles  Esc back"}
 		start := max(0, index-max(1, height-3)+1)
 		for i := start; i < len(names) && len(lines) < height; i++ {
 			prefix := "  "
@@ -363,6 +363,9 @@ func (a *App) chooseProvider(reader *bufio.Reader, restore func()) {
 			index = max(0, index-1)
 		case "down", "j":
 			index = min(max(0, len(names)-1), index+1)
+		case "c":
+			a.browseCatalog(reader)
+			return
 		case "e":
 			if status := a.editProfiles(reader, restore); status != "" {
 				a.status = status

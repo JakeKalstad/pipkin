@@ -498,23 +498,18 @@
     select {
       max-width: 100%
     }
+    {{template "console-style" .}}
   </style>
 </head>
 
 <body>
-  <header><a href="/">🦦 PIPKIN</a><span class="sub">{{.Provider}} · {{.Model}}</span>
-    <nav aria-label="Pipkin"><a class="service-link" href="/project">Project</a><a class="service-link"
-        href="/workbook">Spreadsheets</a><a class="service-link" href="/prompt">Free prompt</a><a class="service-link"
-        href="/instructions">Instructions</a><a class="service-link" href="/profiles">Profiles</a><a
-        class="service-link" href="/model-lab">Model Lab</a><a class="service-link" href="/help">Help</a><a
-        class="service-link" href="/about">About</a></nav>{{if .Links}}<nav aria-label="Configured services">{{range
-      .Links}} <a class="service-link" href="{{.URL}}" title="{{.URL}}" target="_blank"
-        rel="noopener noreferrer">{{.Label}}</a>{{end}}</nav>{{end}}
-  </header>
-  <main class="wrap">
+  {{template "console-nav" .}}
+  <main class="wrap" id="main-content">
+    <div class="workspace-line"><span>Workspace · <code>{{.Root}}</code></span><a href="/settings">{{.Provider}} / {{.Model}}</a></div>
+    {{if .ConfigIssue}}<p class="error" role="alert">Configuration: {{.ConfigIssue}} · <a href="/profiles">Review settings</a></p>{{end}}
     {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}{{if .Error}}<p class="error" role="alert">
       {{.Error}}</p>{{end}}
-    {{if .Help}}{{template "help" .}}
+    {{if .Overview}}{{template "console-overview" .}}{{else if .ConsoleSettings}}{{template "console-settings" .}}{{else if .Experiments}}{{template "console-experiments" .}}{{else if .Help}}{{template "help" .}}
     {{else if .Workbook}}
     <section class="card">
       <h1>Spreadsheets</h1>
@@ -594,9 +589,23 @@
         <dd>{{.Guidance}}</dd>{{end}}{{end}}
       </dl>
     </section>
+    {{else if .Catalog}}
+    <section class="card"><h1>Models &amp; pricing</h1>
+      <p>Public model metadata and provider-accessible models are separate. Published estimates may differ from actual billing.</p>
+      <form method="post" action="/models" class="toolbar"><input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="action" value="refresh"><input type="hidden" name="provider" value="{{.Catalog.Provider}}"><input type="hidden" name="q" value="{{.Catalog.Search}}"><button>Refresh public catalogue</button></form>
+      {{if .Catalog.Cached}}<p class="meta">Source: models.dev · fetched {{.Catalog.Fetched}} · {{if .Catalog.Fresh}}fresh{{else}}stale; refresh before budget use{{end}} · {{if .Catalog.Trusted}}catalogue price opt-in enabled{{else}}manual prices only for budgets{{end}}.</p>
+      <form method="get" action="/models" class="toolbar"><label for="catalog-provider">Provider</label><select id="catalog-provider" name="provider"><option value="">All providers</option>{{range .Catalog.Providers}}<option value="{{.}}" {{if eq . $.Catalog.Provider}}selected{{end}}>{{.}}</option>{{end}}</select><label for="catalog-search">Search models</label><input id="catalog-search" name="q" value="{{.Catalog.Search}}" maxlength="1024"><button>Filter</button></form>
+      <p class="meta">{{.Catalog.Total}} matches · page {{.Catalog.Page}} · prices USD per million tokens. — = unavailable. Published base rates may omit conditional charges.</p>
+      <div class="table-scroll"><table><thead><tr><th>Provider / model</th><th>Context / output</th><th>Input / output $</th><th>Cache read / write $</th><th>Capabilities</th><th>Profile</th></tr></thead><tbody>{{range .Catalog.Rows}}<tr><td><strong>{{if .Metadata.Name}}{{.Metadata.Name}}{{else}}{{.Model}}{{end}}</strong><br><span class="meta">{{.Provider}}</span><br><code>{{.Model}}</code>{{if .Metadata.Status}}<br>{{.Metadata.Status}}{{end}}</td><td>{{.Metadata.Limit.Context}} / {{.Metadata.Limit.Output}}</td><td>{{.InputPrice}} / {{.OutputPrice}}<br><span class="meta">{{if .FlatRates}}Flat rates available{{else}}Incomplete / conditional{{end}}</span></td><td>{{.CacheReadPrice}} / {{.CacheWritePrice}}</td><td>{{if .Metadata.Reasoning}}Reasoning {{end}}{{if .Metadata.ToolCall}}Tools {{end}}{{if .Metadata.StructuredOutput}}Structured output{{end}}</td><td>{{if .CanAdd}}<a href="/models?provider={{.Provider}}&amp;model={{.Model}}#add-profile">Create profile</a>{{else}}Catalogue only{{end}}</td></tr>{{end}}</tbody></table></div>
+      <nav class="toolbar">{{if .Catalog.Prev}}<a href="/models?provider={{.Catalog.Provider}}&amp;q={{.Catalog.Search}}&amp;page={{.Catalog.Prev}}">Previous</a>{{end}}{{if .Catalog.Next}}<a href="/models?provider={{.Catalog.Provider}}&amp;q={{.Catalog.Search}}&amp;page={{.Catalog.Next}}">Next</a>{{end}}</nav>
+      <h2 id="add-profile">Create named profile</h2><p class="meta">Supported direct text models only. No existing profile is overwritten and account access is not assumed.</p><form method="post" action="/models" class="actions"><input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="action" value="add-profile"><label for="new-provider">Provider ID</label><input id="new-provider" name="provider" value="{{.Catalog.Provider}}" required><label for="new-model">Exact model ID</label><input id="new-model" name="model" value="{{.Catalog.SelectedModel}}" required><label for="new-profile">New profile name</label><input id="new-profile" name="name" required pattern="[A-Za-z0-9_.-]+" maxlength="256"><button>Create profile</button></form>{{end}}
+      <h2>Discover models from your endpoint</h2><p class="meta">Uses configured credentials and endpoint. Discovery does not send source files or verify chat compatibility.</p>
+      <form method="post" action="/models" class="toolbar"><input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="action" value="discover"><label for="discover-profile">Provider profile</label><select id="discover-profile" name="profile"><option value="">Current configuration</option>{{range .Providers}}<option value="{{.Name}}" {{if eq .Name $.Catalog.DiscoveryProfile}}selected{{end}}>{{.Label}}</option>{{end}}</select><button>Discover accessible models</button></form>
+      {{if .Catalog.DiscoveryRan}}<p>{{len .Catalog.Discovered}} model IDs returned.</p>{{if .Catalog.Discovered}}<form method="post" action="/models" class="actions"><input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="action" value="add-discovered-profile"><input type="hidden" name="profile" value="{{.Catalog.DiscoveryProfile}}"><label for="discovered-model">Model ID</label><select id="discovered-model" name="model">{{range .Catalog.Discovered}}<option value="{{.ID}}">{{.ID}}</option>{{end}}</select><label for="discovered-name">New profile name</label><input id="discovered-name" name="name" required pattern="[A-Za-z0-9_.-]+" maxlength="256"><button>Verify and create profile</button></form>{{end}}{{end}}
+    </section>
     {{else if .Profiles}}
     <section class="card">
-      <h1>Profiles</h1>
+      <h1>Advanced profiles</h1><p><a href="/settings">Open structured budget and routing settings</a> · <a href="/models">Discover models</a></p><p class="meta">Use this advanced editor for workflow structure, prompts and additional configuration.</p>
       <p class="meta">Active delivery profile <code>{{.AgentProfile}}</code>{{if .AgentRunner}} · Runner
         <code>{{.AgentRunner}}</code>{{end}}</p>
       {{if .AgentStages}}<details>
@@ -807,7 +816,7 @@
               </select></div>{{end}}
             {{if or .AgenticAvailable .Providers}}<p><label><input type="checkbox" id="agentic-mode" name="agentic"
                   value="1" {{if .AgenticSelected}}checked{{end}}> Agentic mode{{if .AgentProfile}}
-                ({{.AgentProfile}}){{end}}</label></p>{{end}}<div class="toolbar"><button type="submit"
+                ({{.AgentProfile}}){{end}}</label></p>{{end}}<p class="meta">Workflow defaults: {{if .EffectiveBudget.MaxTokens}}{{count .EffectiveBudget.MaxTokens}} tokens{{else}}Unlimited tokens{{end}} · {{if .EffectiveBudget.MaxCostMicros}}{{usd .EffectiveBudget.MaxCostMicros}}{{else}}No cost ceiling{{end}} · {{if .EffectiveBudget.MaxCalls}}{{.EffectiveBudget.MaxCalls}} calls{{else}}Unlimited calls{{end}} · <a href="/settings">Budget settings</a></p><div class="toolbar"><button type="submit"
                 id="send-delivery">Send delivery</button><button type="submit" id="export-mkdocs" class="secondary"
                 formaction="/mkdocs">Export MkDocs ZIP</button></div>
           </form>
@@ -919,6 +928,8 @@
     </div>
     <script>setTimeout(() => location.reload(), 3000)</script>{{end}}
     {{if .JobInfo.LangfuseStatus}}<p class="meta">{{.JobInfo.LangfuseStatus}}</p>{{end}}
+    {{if .JobInfo.Budget}}<section class="card"><h2>Workflow budget</h2><p class="meta">Limits (0 means unlimited): {{.JobInfo.Budget.Limits.MaxTokens}} tokens · {{usd .JobInfo.Budget.Limits.MaxCostMicros}} · {{.JobInfo.Budget.Limits.MaxCalls}} calls.</p><p>Unreconciled reservation: {{.JobInfo.Budget.ReservedTokens}} tokens · {{usd .JobInfo.Budget.ReservedCostMicros}}.</p>{{if .JobInfo.Budget.StopReason}}<p class="notice">{{.JobInfo.Budget.StopReason}}</p>{{end}}</section>{{end}}
+    {{if .JobInfo.ModelCalls}}<details class="card"><summary>Model call ledger ({{len .JobInfo.ModelCalls}} calls)</summary><p class="meta">Usage reported by the provider; estimated cost in USD, not an invoice.</p><div class="table-scroll"><table><thead><tr><th>Stage / route</th><th>Input / output</th><th>Cache read / write</th><th>Estimated cost</th><th>Duration (ms)</th><th>Status</th></tr></thead><tbody>{{range .JobInfo.ModelCalls}}<tr><td>{{.Stage}} · {{.Provider}} / {{.Model}}{{if .ResponseModel}}<br>Returned: {{.ResponseModel}}{{end}}</td><td>{{if .UsageKnown}}{{.InputTokens}} / {{.OutputTokens}}{{else}}Unknown{{end}}</td><td>{{if .CacheUsageKnown}}{{.CacheReadTokens}} / {{.CacheWriteTokens}}{{else}}Unknown{{end}}</td><td>{{if .CostMicros}}{{optionalUSD .CostMicros}}{{if .PriceSource}}<br>{{.PriceSource}}{{end}}{{else}}Unknown{{end}}</td><td>{{.DurationMS}}</td><td>{{if .Failed}}Failed{{else}}OK{{end}}{{if .RetryReason}} · {{.RetryReason}}{{end}}{{if .RejectedOutput}} · rejected output{{end}}</td></tr>{{end}}</tbody></table></div></details>{{end}}
     {{if .JobInfo.Instructions}}<details class="meta">
       <summary>System instruction sources</summary>
       <ul>{{range .JobInfo.Instructions}}<li>{{.Name}} <code title="SHA-256">{{printf "%.12s" .SHA256}}</code></li>

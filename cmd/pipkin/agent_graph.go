@@ -19,15 +19,16 @@ import (
 var agentGraphScript string
 
 type AgentProfile struct {
-	SecondAuditFocus   string `json:"second_audit_focus,omitempty"`
-	PlanFocus          string `json:"plan_focus,omitempty"`
-	VerificationFocus  string `json:"verification_focus,omitempty"`
-	SystemPrompt       string `json:"system_prompt,omitempty"`
-	Runner             string `json:"runner"`
-	ReviewPasses       int    `json:"review_passes"`
-	DraftFocus         string `json:"draft_focus,omitempty"`
-	ReviewContextBytes int    `json:"review_context_bytes,omitempty"`
-	ReviewFocus        string `json:"review_focus,omitempty"`
+	StageProviders     map[string]string `json:"stage_providers,omitempty"`
+	SecondAuditFocus   string            `json:"second_audit_focus,omitempty"`
+	PlanFocus          string            `json:"plan_focus,omitempty"`
+	VerificationFocus  string            `json:"verification_focus,omitempty"`
+	SystemPrompt       string            `json:"system_prompt,omitempty"`
+	Runner             string            `json:"runner"`
+	ReviewPasses       int               `json:"review_passes"`
+	DraftFocus         string            `json:"draft_focus,omitempty"`
+	ReviewContextBytes int               `json:"review_context_bytes,omitempty"`
+	ReviewFocus        string            `json:"review_focus,omitempty"`
 }
 
 func (c Config) activeAgentProfile() (string, AgentProfile, error) {
@@ -54,6 +55,12 @@ func (c Config) agentProfileByName(name string) (AgentProfile, error) {
 			profile, ok = AgentProfile{Runner: "langgraph", ReviewPasses: 2, ReviewContextBytes: 8192}, true
 		}
 	}
+	if !ok && strings.HasPrefix(name, "project:") {
+		id := strings.TrimPrefix(name, "project:")
+		if _, exists := profileByID(id); exists {
+			profile, ok = defaultProjectAgent(id), true
+		}
+	}
 	if !ok {
 		return AgentProfile{}, fmt.Errorf("unknown agent profile %q", name)
 	}
@@ -61,8 +68,8 @@ func (c Config) agentProfileByName(name string) (AgentProfile, error) {
 		if profile.Runner != "builtin" || profile.ReviewPasses != 1 {
 			return AgentProfile{}, errors.New("builtin requires runner builtin and one review pass")
 		}
-	} else if profile.Runner != "langgraph" && !(strings.HasPrefix(name, "project:") && (profile.Runner == "builtin" || profile.Runner == "auto")) {
-		return AgentProfile{}, fmt.Errorf("agent profile %q must set runner to langgraph", name)
+	} else if profile.Runner != "langgraph" && profile.Runner != "builtin" && !(strings.HasPrefix(name, "project:") && profile.Runner == "auto") {
+		return AgentProfile{}, fmt.Errorf("agent profile %q must set runner to builtin or langgraph", name)
 	}
 	if profile.ReviewPasses < 1 || profile.ReviewPasses > 3 {
 		return AgentProfile{}, fmt.Errorf("agent profile %q requires 1–3 review passes", name)

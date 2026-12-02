@@ -1,5 +1,7 @@
 # Pipkin
 
+**Web Console:** Open `/overview` for workspace operations, `/models` for model discovery, `/settings` for provider profiles and cumulative budgets, and `/experiments` for guided A/B testing. See the [Web Console guide](docs/web-console.md).
+
 **Your workspace. Your models. Your decisions.**
 
 **Local-first AI workspaces and model development — from one laptop to a distributed GPU cluster.**
@@ -18,6 +20,10 @@ Enable **Model Lab**, turn recurring tasks into reusable output contracts and re
 
 
 **Safety and recovery:** See the [hardening and interrupted-apply recovery guide](docs/hardening.md) for concurrent review protection, archive validation and recovery procedures.
+
+## Model catalogues, workflow budgets and A/B testing
+
+Use `pipkin models refresh`, `pipkin models list --provider anthropic` and `pipkin models discover --provider anthropic` to browse public metadata and account-accessible models. Create named profiles in the Models web page or via `pipkin models add-profile`; open the TUI model picker (`m`, then `c`) for the cached catalogue. Configure cumulative budgets and stage routing, then run `pipkin benchmark --spec examples/benchmarks/experiment.json` for a dry run. See [Models, budgets and experiments](docs/experiments.md) for working commands, pricing safety, benchmark reports and dependency audit instructions.
 
 ## Develop locally
 
@@ -124,7 +130,7 @@ From an installed binary, run `pipkin .` for the terminal picker. To open the br
 
 ### Hidden files
 
-The terminal and web pickers hide dotfiles and dot-directories by default. A parent-directory selection also skips hidden descendants. To edit CI files, press `H` in the terminal or click **Show hidden files** in the web picker, then select `.github` or the specific files you need. For CLI manifests, pass `--show-hidden` and list the desired hidden paths explicitly. Pipkin always excludes `.git` and private `.env` files from selections and archives. Environment templates such as `.env.example` require the same opt-in as other dotfiles.
+The terminal and web pickers hide dotfiles and dot-directories by default. A parent-directory selection also skips hidden descendants. To edit CI files, press `H` in the terminal or click **Show hidden files** in the web picker, then select `.github` or the specific files you need. For CLI manifests, pass `--show-hidden` and list the desired hidden paths explicitly. Pipkin always excludes `.git`, private `.env` files, common private-key files (`.pem`, `.key`, `.p12`, `.pfx`, standard SSH private-key names), and credential directories such as `.ssh`, `.aws`, and `.gnupg` from selections and archives. This filename protection is not a content-based secret scanner; review selected files before transmission. Environment templates such as `.env.example` require the same opt-in as other dotfiles.
 
 ### Git history
 
@@ -642,7 +648,7 @@ cp -n .env.example ~/.config/pipkin/.env
 chmod 600 ~/.config/pipkin/.env
 ```
 
-Pipkin loads the home `.env` and then the current directory’s `.env`. Exported variables take precedence, followed by the home file. To load a specific file, export `PIPKIN_ENV_FILE=/path/to/.env` before launching Pipkin. The parser accepts `KEY=value`, optional `export`, quotes, and comments. Keep keys outside version control.
+Pipkin automatically loads the home `.env`. Exported variables take precedence. Project `.env` files are not loaded automatically: repository-controlled environment variables can redirect requests, expose credentials or change subprocess execution. For a trusted launch directory, set `PIPKIN_TRUST_PROJECT_ENV=1` to enable the old home-then-project precedence. Alternatively, set `PIPKIN_ENV_FILE=/absolute/path/to/.env` to explicitly select a trusted file instead of the home file. The parser accepts `KEY=value`, optional `export`, quotes, and comments. Keep keys outside version control. Docker Compose still explicitly loads its configured runtime environment file; use a trusted one.
 
 ## Switch between model providers
 
@@ -786,7 +792,7 @@ pipkin --web
 
 Visit <http://127.0.0.1:8787>. You can also run `pipkin` normally; it starts the web viewer alongside the interactive TUI when `LISTEN_URL` is set.
 
-The Go `html/template` interface offers a recursive file/directory picker, prompt submission, saved deliveries, and highlighted unified diffs comparing the result with the submitted ZIP or the current workspace. Approve or reject each proposed file, then explicitly **Copy approved changes** to your working tree. Copying uses the same hash checks, conflict protection, and backups as the TUI. The browser runs only on loopback, uses per-process form tokens, and must not be exposed publicly without authentication. LLM submissions run in the background while the browser stays responsive.
+The Go `html/template` interface offers a recursive file/directory picker, prompt submission, saved deliveries, and highlighted unified diffs comparing the result with the submitted ZIP or the current workspace. Approve or reject each proposed file, then explicitly **Copy approved changes** to your working tree. Copying uses the same hash checks, conflict protection, and backups as the TUI. The browser runs only on loopback by default, validates loopback Host headers and the configured port, uses per-process form tokens, and must not be exposed publicly without authentication. The Compose container binds internally to all interfaces but its published host port must stay on loopback. LLM submissions run in the background while the browser stays responsive.
 
 ![Pipkin web interface with the file picker and prompt form](images/webui_landing.png)
 
@@ -1080,6 +1086,8 @@ Hosted agentic runs reuse the original upload within a delivery and upload only 
 - Use Standard mode for focused requests; use `--agent-profile builtin --agentic` for one draft and one review, or specialised project profiles when deeper verification is warranted.
 - Select source files, not generated site output, dependency trees, binaries, or compressed sitemaps unless they are relevant. Pipkin does not silently exclude a directory named `public`, because it may contain source assets.
 - `max_context_bytes` budgets the actual text instructions, task, file headings and contents (not a model-specific token estimate). A text review refuses to call the model if changed candidate files cannot fit. `max_output_tokens` is sent using the provider's appropriate output limit when configured; compatible third-party endpoints must support their respective parameter.
+- Set `PIPKIN_MAX_CONTEXT_BYTES=64000` and/or `PIPKIN_MAX_OUTPUT_TOKENS=4096` to cap the selected configuration, including named profiles. These are per-request ceilings, not a total workflow token or cost limit. Text bytes do not equal tokens, and the archive context byte limit does not count uploaded file contents.
+- Official OpenAI text edits request JSON-object mode to reduce malformed-response retries. Set `PIPKIN_OPENAI_JSON_MODE=0` if your selected model does not support that response format. Free prompts and custom gateways are unchanged.
 - Hosted text providers support compact exact-match replacements for existing files. Set `PIPKIN_TEXT_PATCHES=0` to use the original full-file edit format. The vLLM and Model Lab contract remains unchanged.
 - Expand **Archive transfer and efficiency** in a web review, or inspect `archive_passes` in `job.json`. Archive byte counts are separate from reported token usage; smaller archives do not imply proportional token savings.
 - If the hosted interpreter exceeds its file limit, do not resubmit an already successful draft just to retrieve it. The failed delivery's error includes a recovery command:
@@ -1090,9 +1098,13 @@ pipkin --recover-candidate /absolute/path/to/failed/job --confirm-recovery
 
 Recovery creates a new local review of the checksum-verified candidate without another provider call or automatic application. It records that agentic review did not complete. See [archive efficiency and recovery](docs/archive-efficiency.md).
 
+## Security boundaries
+
+Pipkin is a trusted, single-user local development tool, not a multi-tenant sandbox. Its Go API requests refuse redirects to avoid replaying credentials or source code. Official hosted endpoints require HTTPS; explicitly configured custom HTTP gateways are supported for trusted private networks only. Raw ZIP creation and review are capped at 10,000 files, 8 MiB per file and 256 MiB uncompressed. Protect your home configuration, output directories, Python interpreters, and workspaces from other local users. See [hardening report](docs/hardening-report.md) for verification and residual risks.
+
 ## Provider settings in .env
 
-Set `PIPKIN_PROVIDER` and the corresponding credential in `.env.example`. OpenAI, Anthropic and xAI infer endpoint, credential name and default model. Set `PIPKIN_MODEL` only to override the default (required for vLLM and DigitalOcean). `PIPKIN_BASE_URL` and `PIPKIN_API_KEY_ENV` are advanced overrides; remove stale overrides when switching. Explicit `PIPKIN_PROVIDER` overrides a saved default profile, but an explicit `PIPKIN_PROVIDER_PROFILE` or CLI profile wins. Restart Pipkin after editing the file.
+Copy `.env.example` to `~/.config/pipkin/.env`, then set `PIPKIN_PROVIDER` and the corresponding credential in the copied file. OpenAI, Anthropic and xAI infer endpoint, credential name and default model. Set `PIPKIN_MODEL` only to override the default (required for vLLM and DigitalOcean). `PIPKIN_BASE_URL` and `PIPKIN_API_KEY_ENV` are advanced overrides; remove stale overrides when switching. Explicit `PIPKIN_PROVIDER` overrides a saved default profile, but an explicit `PIPKIN_PROVIDER_PROFILE` or CLI profile wins. Restart Pipkin after editing the file.
 
 ## CLI workflow
 

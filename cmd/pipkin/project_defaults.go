@@ -162,10 +162,17 @@ func toolSkillGuidance(tools []string) ([]profileGuidance, error) {
 // used for agentic deliveries when no explicit selection is set.
 func (c Config) deliveryAgentProfile(root string) (string, AgentProfile, error) {
 	name := strings.TrimSpace(os.Getenv("PIPKIN_AGENT_PROFILE"))
+	if c.explicitAgentProfile != "" {
+		name = c.explicitAgentProfile
+	}
 	if name == "" {
 		name = c.AgentProfile
 	}
 	if name != "" && name != "project" {
+		if c.explicitAgentProfile != "" {
+			p, e := c.agentProfileByName(name)
+			return name, c.resolveProjectRunner(p), e
+		}
 		return c.activeAgentProfile()
 	}
 	project, err := readProject(root)

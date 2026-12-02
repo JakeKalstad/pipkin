@@ -108,3 +108,43 @@ func TestWebDecisionsAndCopy(t *testing.T) {
 		t.Fatal("rejected file created")
 	}
 }
+
+func TestLocalWebBrowserFormOrigin(t *testing.T) {
+	h := localWebHost("127.0.0.1:8787", webHandlerForRoot(t.TempDir()))
+	const base = "http://127.0.0.1:8787"
+	page := httptest.NewRecorder()
+	h.ServeHTTP(page, httptest.NewRequest("GET", base+"/", nil))
+	if page.Code != 200 || page.Header().Get("Referrer-Policy") != "same-origin" {
+		t.Fatalf("unexpected browser policy: %d %q", page.Code, page.Header().Get("Referrer-Policy"))
+	}
+	match := regexp.MustCompile(`name="csrf" value="([a-f0-9]+)"`).FindStringSubmatch(page.Body.String())
+	if len(match) != 2 {
+		t.Fatal("missing csrf token")
+	}
+	for _, tc := range []struct {
+		name, origin, site, token string
+		want                      int
+	}{
+		{"same origin", base, "same-origin", match[1], 400},
+		{"foreign origin", "http://example.org", "cross-site", match[1], 403},
+		{"different port", "http://127.0.0.1:8788", "same-site", match[1], 403},
+		{"opaque origin", "null", "same-origin", match[1], 403},
+		{"invalid token", base, "same-origin", "invalid", 403},
+		{"cross-site without origin", "", "cross-site", match[1], 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			form := url.Values{"csrf": {tc.token}, "prompt": {"fix"}, "files": {"../outside"}}
+			req := httptest.NewRequest("POST", base+"/submit", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			req.Header.Set("Sec-Fetch-Site", tc.site)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("got %d want %d: %s", rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
+}

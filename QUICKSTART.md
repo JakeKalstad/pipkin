@@ -1,6 +1,12 @@
 # Pipkin quickstart
 
+**Web Console:** Open `/overview` for workspace operations, `/models` for model discovery, `/settings` for provider profiles and cumulative budgets, and `/experiments` for guided A/B testing. See the [Web Console guide](docs/web-console.md).
+
 Choose one inference provider, then add optional LangGraph, Langfuse or Model Lab components as needed. All examples run from a source checkout on a Unix host. Hosted providers require an account, a valid API key and model access; local vLLM and fine-tuning require compatible hardware/software. The offline smoke test needs neither credentials nor a GPU.
+
+## Model catalogues, workflow budgets and A/B testing
+
+Use `pipkin models refresh`, `pipkin models list --provider anthropic` and `pipkin models discover --provider anthropic` to browse public metadata and account-accessible models. Create named profiles in the Models web page or via `pipkin models add-profile`; open the TUI model picker (`m`, then `c`) for the cached catalogue. Configure cumulative budgets and stage routing, then run `pipkin benchmark --spec examples/benchmarks/experiment.json` for a dry run. See [Models, budgets and experiments](docs/experiments.md) for working commands, pricing safety, benchmark reports and dependency audit instructions.
 
 ## Fast path: connect a hosted provider
 
@@ -25,7 +31,7 @@ printf '%s\n' '{"user":"Reply with OK."}' | ./pipkin --snippet
 ./pipkin .
 ```
 
-A hosted smoke request may incur API charges. The remaining guide is an optional isolated setup for testing all features.
+Optional: set `PIPKIN_MODEL` to override the provider model, and `PIPKIN_MAX_OUTPUT_TOKENS=4096` to cap output per request. Project `.env` loading is disabled unless you explicitly set `PIPKIN_TRUST_PROJECT_ENV=1` for a trusted launch directory or select a trusted file using `PIPKIN_ENV_FILE`. A hosted smoke request may incur API charges. The remaining guide is an optional isolated setup for testing all features.
 
 ## 1. Build and verify offline
 

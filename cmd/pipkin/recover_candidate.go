@@ -110,6 +110,9 @@ func recoverCandidate(dir string) (string, error) {
 	job.Error, job.RecoveryCandidate, job.RecoverySHA256 = "", "", ""
 	job.InputTokens, job.OutputTokens, job.CachedTokens = 0, 0, 0
 	job.ArchivePasses = nil
+	job.ModelCalls = nil
+	job.Budget = nil
+	job.CacheWriteTokens = 0
 	job.LangfuseStatus = ""
 	if err = saveJob(recovered, job); err != nil {
 		return "", err

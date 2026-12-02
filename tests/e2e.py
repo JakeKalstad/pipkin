@@ -753,6 +753,7 @@ class PipkinEndToEnd(unittest.TestCase):
             thread.start()
             try:
                 self.env.pop("PIPKIN_ENV_FILE")
+                self.env["PIPKIN_TRUST_PROJECT_ENV"] = "1"
                 self.env["PIPKIN_LANGFUSE_CAPTURE_IO"] = "0"
                 self.env["LANGFUSE_BASE_URL"] = f"http://127.0.0.1:{server.server_port}"
                 self.env["LANGFUSE_PUBLIC_KEY"] = "pk-test"

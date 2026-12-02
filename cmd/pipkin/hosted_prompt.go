@@ -19,6 +19,9 @@ func validateFreePromptTools(names []string) error {
 }
 
 func hostedFreePrompt(ctx context.Context, cfg Config, system string, messages []chatMessage, job *WorkflowJob) (_ string, err error) {
+	if err := checkTextBudget(cfg, system, messages); err != nil {
+		return "", err
+	}
 	if err := validateFreePromptTools(cfg.FreePromptTools); err != nil {
 		return "", err
 	}

@@ -77,3 +77,18 @@ func writePrivateSnapshot(base, dest string, data []byte) error {
 	}
 	return atomicFile(dest, data, 0600)
 }
+
+// Open only the regular file that was inspected. Nonblocking open also avoids
+// hanging if a concurrently modified workspace replaces a file with a FIFO.
+func openCheckedFile(path string, expected os.FileInfo) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	actual, err := f.Stat()
+	if err != nil || !actual.Mode().IsRegular() || !os.SameFile(expected, actual) {
+		f.Close()
+		return nil, fmt.Errorf("file changed while opening: %s", path)
+	}
+	return f, nil
+}

@@ -66,7 +66,7 @@ func runModelLab(args []string) error {
 // Active routing is opt-in and only applies to the built-in file edit contract.
 // vLLM must already be serving the selected model ID; no deployment is attempted.
 func activeEditModel(cfg Config) (Config, error) {
-	if cfg.Provider != "vllm" || os.Getenv("PIPKIN_MODEL_LAB_USE_ACTIVE_EDITS") != "1" {
+	if cfg.explicitStageModel || cfg.Provider != "vllm" || os.Getenv("PIPKIN_MODEL_LAB_USE_ACTIVE_EDITS") != "1" {
 		return cfg, nil
 	}
 	var schema any

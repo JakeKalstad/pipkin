@@ -15,12 +15,12 @@ func hiddenName(name string) bool {
 func protectedName(name string, dir bool) bool {
 	lower := strings.ToLower(name)
 	switch lower {
-	case ".git", ".pipkin", ".env":
+	case ".git", ".pipkin", ".env", ".netrc", "_netrc", ".aws", ".ssh", ".gnupg", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519":
 		return true
 	case ".env.example", ".env.sample", ".env.template":
 		return dir
 	default:
-		return strings.HasPrefix(lower, ".env.")
+		return strings.HasPrefix(lower, ".env.") || strings.HasSuffix(lower, ".pem") || strings.HasSuffix(lower, ".key") || strings.HasSuffix(lower, ".p12") || strings.HasSuffix(lower, ".pfx")
 	}
 }
 

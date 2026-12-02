@@ -62,8 +62,8 @@ func validEnvKey(s string) bool {
 }
 func loadEnvironment() error {
 	// A custom file is explicit. Otherwise load the global config and then the
-	// project .env. Existing process values always win, so project values cannot
-	// override global configuration or an exported secret.
+	// project .env only when explicitly trusted. Repository-controlled settings
+	// can redirect credentials or influence subprocess execution.
 	if p := strings.TrimSpace(os.Getenv("PIPKIN_ENV_FILE")); p != "" {
 		return loadDotEnv(p)
 	}
@@ -71,5 +71,8 @@ func loadEnvironment() error {
 	if err := loadDotEnv(filepath.Join(home, ".config", "pipkin", ".env")); err != nil {
 		return err
 	}
-	return loadDotEnv(".env")
+	if os.Getenv("PIPKIN_TRUST_PROJECT_ENV") == "1" {
+		return loadDotEnv(".env")
+	}
+	return nil
 }

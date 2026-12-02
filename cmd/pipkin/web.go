@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -51,6 +52,12 @@ type webGitHistory struct {
 }
 
 type webPage struct {
+	Overview                                                     *consoleOverview
+	ConsoleSettings                                              *consoleSettings
+	Experiments                                                  *webExperimentView
+	ActiveSection                                                string
+	EffectiveBudget                                              WorkflowBudget
+	ConfigIssue                                                  string
 	Workbook                                                     bool
 	WorkbookPaths                                                []string
 	WorkbookSheets                                               []workbookPreviewSheet
@@ -64,6 +71,7 @@ type webPage struct {
 
 	FreePrompt                                   bool
 	Profiles                                     bool
+	Catalog                                      *catalogWebView
 	ProfileDraft, ProfileRevision                string
 	ContextSelected                              bool
 	PromptSystem                                 string
@@ -98,7 +106,9 @@ type webPage struct {
 	Progress                                     workflowEvent
 }
 
-var reviewHTML = template.Must(template.New("web.html").Funcs(template.FuncMap{"skillActive": slices.Contains[[]string, string], "freePromptSources": freePromptSources}).ParseFS(webTemplateFiles, "web.html", "help.html"))
+var reviewHTML = template.Must(template.New("web.html").Funcs(template.FuncMap{"skillActive": slices.Contains[[]string, string], "freePromptSources": freePromptSources, "usd": displayUSD, "optionalUSD": displayOptionalUSD, "percent": displayPercent, "count": displayCount, "duration": displayDuration, "usdNumber": func(v int64) float64 { return float64(v) / 1e6 }, "priceFields": func() []string { return []string{"input", "output", "cache_read", "cache_write"} }, "experimentArmNumbers": func() []int { return []int{1, 2, 3, 4} }, "derefBool": func(v *bool) bool { return v != nil && *v }, "runtimeProviders": func() []string {
+	return []string{"openai", "anthropic", "xai", "digitalocean", "vllm", "openai-archive"}
+}}).ParseFS(webTemplateFiles, "web.html", "help.html", "console.html"))
 
 type serviceLink struct {
 	Label string
@@ -173,12 +183,8 @@ func listWebSessions(root string) []webSession {
 			if !job.IsDir() || job.Type()&os.ModeSymlink != 0 || !strings.HasPrefix(job.Name(), "job-") {
 				continue
 			}
-			b, err := os.ReadFile(filepath.Join(base, proj.Name(), job.Name(), "job.json"))
-			if err != nil {
-				continue
-			}
 			var info WorkflowJob
-			if json.Unmarshal(b, &info) != nil || info.Root != root {
+			if readConsoleJSON(filepath.Join(base, proj.Name(), job.Name(), "job.json"), &info, 8<<20) != nil || info.Root != root {
 				continue
 			}
 			sessions = append(sessions, webSession{ID: job.Name(), Project: proj.Name(), Status: info.Status, Model: info.Model, Created: info.Created})
@@ -322,6 +328,30 @@ func webHandlerForRoot(root string) http.Handler {
 		page.Links = configuredLinks(cfg)
 		page.AgenticAvailable = cfg.supportsAgentic()
 		page.Provider, page.Model, page.ActiveProvider = cfg.Provider, cfg.Model, cfg.ProviderProfile
+		page.EffectiveBudget = cfg.WorkflowBudget
+		if cfg.configError != nil {
+			page.ConfigIssue = cfg.configError.Error()
+		}
+		switch {
+		case page.Overview != nil:
+			page.ActiveSection = "overview"
+		case page.Experiments != nil:
+			page.ActiveSection = "experiments"
+		case page.ConsoleSettings != nil || page.Profiles || page.Instructions != nil:
+			page.ActiveSection = "settings"
+		case page.Catalog != nil:
+			page.ActiveSection = "models"
+		case page.FreePrompt:
+			page.ActiveSection = "prompt"
+		case page.Workbook:
+			page.ActiveSection = "workbook"
+		case page.Project != nil:
+			page.ActiveSection = "project"
+		case page.Help || page.About != nil:
+			page.ActiveSection = "help"
+		default:
+			page.ActiveSection = "deliveries"
+		}
 		for name, profile := range cfg.ProviderProfiles {
 			provider := Config{Provider: profile.Provider}
 			page.Providers = append(page.Providers, webProvider{
@@ -337,12 +367,16 @@ func webHandlerForRoot(root string) http.Handler {
 				page.AgentRunner = agent.Runner
 			}
 		}
+		var body bytes.Buffer
+		if err := reviewHTML.ExecuteTemplate(&body, "web.html", page); err != nil {
+			fmt.Fprintln(os.Stderr, "web template:", err)
+			http.Error(w, "Unable to render workspace page", 500)
+			return
+		}
 		if page.HTTPStatus != 0 {
 			w.WriteHeader(page.HTTPStatus)
 		}
-		if err := reviewHTML.ExecuteTemplate(w, "web.html", page); err != nil {
-			fmt.Fprintln(os.Stderr, "web template:", err)
-		}
+		_, _ = w.Write(body.Bytes())
 	}
 	denyMethod := func(w http.ResponseWriter, r *http.Request) bool {
 		if r.Method != "POST" {
@@ -445,6 +479,14 @@ func webHandlerForRoot(root string) http.Handler {
 		}
 		render(w, page)
 	})
+	mux.HandleFunc("/models", catalogWebHandler(root, render, protected))
+	mux.HandleFunc("GET /overview", func(w http.ResponseWriter, r *http.Request) {
+		v := loadConsoleOverview(root, loadConfig())
+		render(w, webPage{Title: "Overview", Root: root, Overview: &v})
+	})
+	mux.HandleFunc("/settings", consoleSettingsHandler(root, render, protected))
+	experiments := &webExperimentState{}
+	mux.HandleFunc("/experiments", experiments.handler(root, render, protected))
 	mux.HandleFunc("/profiles", func(w http.ResponseWriter, r *http.Request) {
 		page := webPage{Title: "Profiles", Root: root, Profiles: true}
 		if r.Method == http.MethodGet {
@@ -1037,7 +1079,7 @@ func serveWeb(raw, root string) error {
 		}
 		bind = net.JoinHostPort("0.0.0.0", port)
 	}
-	server := &http.Server{Addr: bind, Handler: webHandlerForRoot(root), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Addr: bind, Handler: localWebHost(addr, webHandlerForRoot(root)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10}
 	fmt.Fprintln(os.Stderr, "Pipkin web UI: http://"+addr)
 	return server.ListenAndServe()
 }

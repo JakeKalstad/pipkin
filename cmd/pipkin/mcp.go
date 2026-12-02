@@ -125,7 +125,7 @@ func mcpJob(job string) (string, error) {
 		return "", errors.New("job outside configured output directory")
 	}
 	// Do not follow a symlink supplied as the job directory.
-	st, err := os.Lstat(job)
+	st, err := statSelectedPath(base, rel)
 	if err != nil {
 		return "", err
 	}

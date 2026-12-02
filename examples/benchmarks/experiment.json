@@ -1,0 +1,37 @@
+{
+  "seed": 42,
+  "repetitions": 2,
+  "workflow_budget": {
+    "max_tokens": 100000,
+    "max_calls": 8
+  },
+  "experiment_budget": {
+    "max_tokens": 400000,
+    "max_calls": 32
+  },
+  "tasks": [
+    {
+      "id": "status-edit",
+      "root": "fixtures",
+      "files": [
+        "status.txt"
+      ],
+      "prompt_file": "task.txt",
+      "agentic": false,
+      "expected_files": {
+        "status.txt": "status: complete\n"
+      },
+      "exact_output": true
+    }
+  ],
+  "arms": [
+    {
+      "id": "A",
+      "provider_profile": "experiment-a"
+    },
+    {
+      "id": "B",
+      "provider_profile": "experiment-b"
+    }
+  ]
+}

@@ -99,3 +99,15 @@ go-race:
 
 test-browser: build
 	python3 tests/browser_smoke.py ./$(APP)
+
+.PHONY: hardening-check
+# Offline verification; browser and actual GPU/cluster checks remain separate.
+hardening-check: check go-race
+	go vet ./...
+
+.PHONY: dependency-lock dependency-audit
+dependency-lock:
+	./scripts/dependency-security.sh lock
+
+dependency-audit:
+	./scripts/dependency-security.sh audit
