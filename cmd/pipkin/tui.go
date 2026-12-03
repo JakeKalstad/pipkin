@@ -301,21 +301,25 @@ func (a *App) render() {
 			if i < len(side) {
 				r = side[i]
 			}
-			out.WriteString(terminalLink(terminalPad(trunc(l, leftWidth), leftWidth), outputLinks[i]) + " │ " + terminalLink(trunc(r, rightWidth), sideLinks[i]))
+			out.WriteString(terminalLink(terminalPad(trunc(l, leftWidth), leftWidth), outputLinks[i]))
+			out.WriteString(" │ ")
+			out.WriteString(terminalLink(trunc(r, rightWidth), sideLinks[i]))
 		}
 		if i < count-1 {
 			out.WriteString("\r\n")
 		}
 	}
 	if a.traceStatus != "" {
-		out.WriteString("\r\n" + trunc(" "+a.traceStatus, w))
+		out.WriteString("\r\n")
+		out.WriteString(trunc(" "+a.traceStatus, w))
 	}
 	target := a.lastOutput
 	if target == "" {
 		target = filepath.Join(outputDirectory(), "output.zip")
 	}
 	label := trunc(" O Open output folder: "+safeDisplayLine(outputFolder(target)), w)
-	out.WriteString("\r\n" + terminalLink(label, outputFolderURL(target)))
+	out.WriteString("\r\n")
+	out.WriteString(terminalLink(label, outputFolderURL(target)))
 	for _, link := range links {
 		label := trunc(" "+link.Label+": "+link.URL, w)
 		fmt.Fprintf(&out, "\r\n\x1b]8;;%s\x1b\\%s\x1b]8;;\x1b\\", link.URL, label)

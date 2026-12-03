@@ -670,7 +670,8 @@ class PipkinEndToEnd(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn('value="alpha.txt"', landing)
         self.assertIn('href="https://langfuse.example.test"', landing)
-        self.assertIn(f'href="http://127.0.0.1:{port}"', landing)
+        self.assertIn('href="/overview"', landing)
+        self.assertIn('href="/" aria-current="page"', landing)
         token = re.search(r'name="csrf" value="([^"]+)"', landing)
         self.assertIsNotNone(token)
         form = {"csrf": token[1], "files": list(ORIGINAL), "prompt": PROMPT}
