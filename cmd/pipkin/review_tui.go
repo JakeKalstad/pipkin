@@ -106,6 +106,10 @@ func diffLines(f ReviewFile, mode string) []string {
 		after = os.DevNull
 	}
 	cmd := exec.Command("git", "diff", "--no-index", "--no-ext-diff", "--no-color", "--", before, after)
+	if zdrActive() {
+		cmd = exec.Command("git", "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--", before, after)
+		cmd.Dir = zdrSession
+	}
 	b, err := cmd.CombinedOutput()
 	if err != nil {
 		var ee *exec.ExitError
@@ -633,6 +637,9 @@ func showPager(r *bufio.Reader, title string, lines []string, toggle func() []st
 // Validate every destination before writing anything. Backups stay in the job
 // directory, and a failed application attempts to restore earlier writes.
 func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (int, error) {
+	if zdrActive() {
+		return 0, retentionBlocked()
+	}
 	unlock, err := lockDirectory(dir)
 	if err != nil {
 		return 0, err

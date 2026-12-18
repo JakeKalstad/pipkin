@@ -373,6 +373,9 @@ func terminalEditor() ([]string, error) {
 }
 
 func editTerminalDocument(root, pattern, draft string, limit int, restore func()) ([]byte, error) {
+	if zdrActive() {
+		return nil, retentionBlocked()
+	}
 	f, err := os.CreateTemp("", "pipkin-"+pattern)
 	if err != nil {
 		return nil, err

@@ -8,6 +8,9 @@ import (
 
 // Reject known hosted API mismatches without restricting custom gateways.
 func validateProviderRouting(c Config) error {
+	if err := validateRetentionConfig(c); err != nil {
+		return err
+	}
 	if err := validateAPIURL(c.BaseURL); err != nil {
 		return err
 	}

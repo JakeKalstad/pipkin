@@ -198,6 +198,10 @@ func defaultProjectAgent(id string) AgentProfile {
 }
 
 func (c Config) resolveProjectRunner(profile AgentProfile) AgentProfile {
+	if zdrActive() {
+		profile.Runner = "builtin"
+		return profile
+	}
 	if profile.Runner == "auto" {
 		profile.Runner = "builtin"
 		if c.LangGraphPython != "" {

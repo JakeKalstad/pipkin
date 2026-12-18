@@ -505,7 +505,8 @@
 <body>
   {{template "console-nav" .}}
   <main class="wrap" id="main-content">
-    <div class="workspace-line"><span>Workspace · <code>{{.Root}}</code></span><a href="/settings">{{.Provider}} / {{.Model}}</a></div>
+    {{if .ZDR}}<p class="notice" role="status"><strong>Zero data retention</strong> · This session uses temporary RAM storage. Chats and reviews disappear on exit. Workspace changes and exports are disabled. Inference server retention is not verified.</p>{{end}}
+    <div class="workspace-line"><span>Workspace · <code>{{.Root}}</code></span>{{if .ZDR}}<span>{{.Provider}} / {{.Model}}</span>{{else}}<a href="/settings">{{.Provider}} / {{.Model}}</a>{{end}}</div>
     {{if .ConfigIssue}}<p class="error" role="alert">Configuration: {{.ConfigIssue}} · <a href="/profiles">Review settings</a></p>{{end}}
     {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}{{if .Error}}<p class="error" role="alert">
       {{.Error}}</p>{{end}}
@@ -787,14 +788,14 @@
     <div class="intro">
       <h1>Prepare a delivery</h1>
       <p class="sub">Workspace <code>{{.Root}}</code></p>
-      <nav class="toolbar"><a href="/git">Repository Git history</a><a
+      <nav class="toolbar">{{if not .ZDR}}<a href="/git">Repository Git history</a>{{end}}<a
           href="{{if .ShowHidden}}/{{else}}/?hidden=1{{end}}">{{if .ShowHidden}}Hide hidden files{{else}}Show hidden
           files{{end}}</a></nav>
     </div>
     <div class="columns">
       <section>
         <div class="card">
-          <form id="submit-delivery" action="/submit" method="post"><input type="hidden" name="csrf" value="{{.Token}}">{{if .ShowHidden}}<input type="hidden" name="show_hidden" value="1">{{end}}<h2>Choose
+          <form {{if .ZDR}}autocomplete="off"{{end}} id="submit-delivery" action="/submit" method="post"><input type="hidden" name="csrf" value="{{.Token}}">{{if .ShowHidden}}<input type="hidden" name="show_hidden" value="1">{{end}}<h2>Choose
               files and folders</h2>
             <div class="toolbar"><input type="search" id="file-search" aria-label="Filter files by path"
                 placeholder="Filter files by path"><button type="button" class="secondary" id="all">Select matching
@@ -816,9 +817,9 @@
               </select></div>{{end}}
             {{if or .AgenticAvailable .Providers}}<p><label><input type="checkbox" id="agentic-mode" name="agentic"
                   value="1" {{if .AgenticSelected}}checked{{end}}> Agentic mode{{if .AgentProfile}}
-                ({{.AgentProfile}}){{end}}</label></p>{{end}}<p class="meta">Workflow defaults: {{if .EffectiveBudget.MaxTokens}}{{count .EffectiveBudget.MaxTokens}} tokens{{else}}Unlimited tokens{{end}} · {{if .EffectiveBudget.MaxCostMicros}}{{usd .EffectiveBudget.MaxCostMicros}}{{else}}No cost ceiling{{end}} · {{if .EffectiveBudget.MaxCalls}}{{.EffectiveBudget.MaxCalls}} calls{{else}}Unlimited calls{{end}} · <a href="/settings">Budget settings</a></p><div class="toolbar"><button type="submit"
-                id="send-delivery">Send delivery</button><button type="submit" id="export-mkdocs" class="secondary"
-                formaction="/mkdocs">Export MkDocs ZIP</button></div>
+                ({{.AgentProfile}}){{end}}</label></p>{{end}}<p class="meta">Workflow defaults: {{if .EffectiveBudget.MaxTokens}}{{count .EffectiveBudget.MaxTokens}} tokens{{else}}Unlimited tokens{{end}} · {{if .EffectiveBudget.MaxCostMicros}}{{usd .EffectiveBudget.MaxCostMicros}}{{else}}No cost ceiling{{end}} · {{if .EffectiveBudget.MaxCalls}}{{.EffectiveBudget.MaxCalls}} calls{{else}}Unlimited calls{{end}}{{if not .ZDR}} · <a href="/settings">Budget settings</a>{{end}}</p><div class="toolbar"><button type="submit"
+                id="send-delivery">Send delivery</button>{{if not .ZDR}}<button type="submit" id="export-mkdocs" class="secondary"
+                formaction="/mkdocs">Export MkDocs ZIP</button>{{end}}</div>
           </form>
         </div>
       </section>
@@ -857,7 +858,7 @@
           const count = files.filter(file => file.checked).length;
           document.getElementById('selected').textContent = count + (count === 1 ? ' file selected' : ' files selected');
           send.disabled = !count || !prompt.value.trim();
-          exportDocs.disabled = send.disabled;
+          if (exportDocs) exportDocs.disabled = send.disabled;
           dirs.forEach(dir => {
             const toggle = dir.querySelector(':scope > summary input');
             const children = Array.from(dir.querySelectorAll('input[name="files"]')).filter(file => bulkEligible(file, toggle.value + '/'));
@@ -902,9 +903,9 @@
         }
         prompt.addEventListener('input', update);
         form.addEventListener('submit', event => {
-          if (event.submitter === exportDocs) return;
+          if (exportDocs && event.submitter === exportDocs) return;
           send.disabled = true;
-          exportDocs.disabled = true;
+          if (exportDocs) exportDocs.disabled = true;
           send.textContent = 'Starting delivery…';
         });
         window.addEventListener('pageshow', () => { send.textContent = 'Send delivery'; update(); });
@@ -1013,7 +1014,7 @@
       <h3>{{if eq $.Mode "current"}}Current workspace{{else}}Submitted ZIP{{end}} → Returned ZIP</h3>
       <pre class="unified-diff">{{range .Diff}}<span class="diff-line {{.Kind}}">{{.Text}}</span>{{end}}</pre>
     </section>{{end}}
-    <div class="card" id="copy-changes">
+    {{if not .ZDR}}<div class="card" id="copy-changes">
       <h2>Copy approved changes into the working tree</h2>
       <p class="sub">Rejected files remain untouched. Pipkin saves backups and checks the original hashes before writing
         anything.</p>
@@ -1023,7 +1024,7 @@
         <p><button type="submit" name="confirm" value="COPY" {{if or (gt .Pending 0) (eq .ReadyToCopy
             0)}}disabled{{end}}>Copy {{.ReadyToCopy}} approved files</button></p>
       </form>{{if gt .Pending 0}}<p class="meta">Decide on all {{.Pending}} pending files first.</p>{{end}}
-    </div>
+    </div>{{end}}
     <script>
       const jump = document.getElementById('jump-file');
       const pendingOnly = document.getElementById('pending-only');

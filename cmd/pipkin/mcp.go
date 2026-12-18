@@ -53,7 +53,7 @@ func mcpTools() []map[string]any {
 	job := map[string]any{"type": "string", "description": "Absolute path to a Pipkin saved job directory"}
 	text := map[string]any{"type": "string"}
 	instructionFiles := map[string]any{"type": "array", "items": text}
-	return []map[string]any{
+	tools := []map[string]any{
 		mcpTool("pipkin_mkdocs", "Create an MkDocs source ZIP from selected project files and a documentation brief", map[string]any{
 			"root": root, "paths": paths, "prompt": text, "provider_profile": text,
 			"system_prompt": text, "instruction_files": instructionFiles,
@@ -87,6 +87,16 @@ func mcpTools() []map[string]any {
 		mcpTool("pipkin_review", "Review changed files in a completed Pipkin session, without applying them", map[string]any{"job": job}, "job"),
 		mcpTool("pipkin_apply", "Apply ONE reviewed file to the working tree after explicit approval. Disabled by default; enable using PIPKIN_MCP_ALLOW_APPLY=1", map[string]any{"job": job, "file": map[string]any{"type": "string", "description": "Project-relative file to apply"}}, "job", "file"),
 	}
+	if zdrActive() {
+		var allowed []map[string]any
+		for _, tool := range tools {
+			if zdrMCPAllowed(tool["name"].(string)) {
+				allowed = append(allowed, tool)
+			}
+		}
+		return allowed
+	}
+	return tools
 }
 func mcpResult(v any, err error) map[string]any {
 	if err != nil {
@@ -134,7 +144,18 @@ func mcpJob(job string) (string, error) {
 	}
 	return job, nil
 }
+func zdrMCPAllowed(name string) bool {
+	switch name {
+	case "pipkin_prompt", "pipkin_conversations", "pipkin_submit", "pipkin_jobs", "pipkin_review":
+		return true
+	default:
+		return false
+	}
+}
 func mcpCallTool(call mcpCall) (any, error) {
+	if zdrActive() && !zdrMCPAllowed(call.Name) {
+		return nil, retentionBlocked()
+	}
 	var a mcpArgs
 	if err := json.Unmarshal(call.Arguments, &a); err != nil {
 		return nil, err
@@ -244,7 +265,9 @@ func mcpCallTool(call mcpCall) (any, error) {
 		cfg.instructionRequest = instructionSettings{SystemPrompt: a.SystemPrompt, Files: a.InstructionFiles}
 		var jobPath string
 		ctx := withWorkflowEvents(context.Background(), func(event workflowEvent) {
-			writeWorkflowEvent(os.Stderr, event)
+			if !zdrActive() {
+				writeWorkflowEvent(os.Stderr, event)
+			}
 			if event.Type == "job" {
 				jobPath = event.Job
 			}

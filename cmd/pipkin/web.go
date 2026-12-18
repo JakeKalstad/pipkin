@@ -52,6 +52,7 @@ type webGitHistory struct {
 }
 
 type webPage struct {
+	ZDR                                                          bool
 	Overview                                                     *consoleOverview
 	ConsoleSettings                                              *consoleSettings
 	Experiments                                                  *webExperimentView
@@ -321,6 +322,7 @@ func webHandlerForRoot(root string) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		page.Token = token
+		page.ZDR = zdrActive()
 		if page.Help {
 			page.ProjectProfiles = projectProfiles
 		}
@@ -861,7 +863,9 @@ func webHandlerForRoot(root string) http.Handler {
 				if dir == "" {
 					failed <- err
 				} else {
-					fmt.Fprintln(os.Stderr, "Pipkin web submission:", err)
+					if !zdrActive() {
+						fmt.Fprintln(os.Stderr, "Pipkin web submission:", err)
+					}
 				}
 			}
 		}()
@@ -1064,7 +1068,7 @@ func webHandlerForRoot(root string) http.Handler {
 		}
 		http.Redirect(w, r, "/review?job="+url.QueryEscape(rel)+"&notice="+url.QueryEscape(fmt.Sprintf("Copied %d approved files. Rejected files left untouched.", n)), http.StatusSeeOther)
 	})
-	return mux
+	return retentionWeb(mux)
 }
 func serveWeb(raw, root string) error {
 	addr, err := parseListen(raw)
@@ -1072,7 +1076,7 @@ func serveWeb(raw, root string) error {
 		return err
 	}
 	bind := addr
-	if os.Getenv("PIPKIN_WEB_CONTAINER") == "1" {
+	if os.Getenv("PIPKIN_WEB_CONTAINER") == "1" && !zdrActive() {
 		_, port, err := net.SplitHostPort(addr)
 		if err != nil {
 			return err

@@ -1,5 +1,8 @@
 # Pipkin quickstart
 
+**Private inference / ZDR:** see [Data retention and private inference](docs/data-retention.md) for the standalone Linux quickstart, launch policy, Tunnelbun environment contract, and verification drill.
+
+
 **Web Console:** Open `/overview` for workspace operations, `/models` for model discovery, `/settings` for provider profiles and cumulative budgets, and `/experiments` for guided A/B testing. See the [Web Console guide](docs/web-console.md).
 
 Choose one inference provider, then add optional LangGraph, Langfuse or Model Lab components as needed. All examples run from a source checkout on a Unix host. Hosted providers require an account, a valid API key and model access; local vLLM and fine-tuning require compatible hardware/software. The offline smoke test needs neither credentials nor a GPU.

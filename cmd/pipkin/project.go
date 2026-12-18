@@ -144,6 +144,9 @@ func writeProject(root string, info projectInfo) error {
 }
 
 func ensureProject(root string) error {
+	if zdrActive() {
+		return nil
+	}
 	if _, err := os.Lstat(filepath.Join(root, projectMetadata)); !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

@@ -1187,7 +1187,7 @@ func runAgenticDelivery(ctx context.Context, cfg Config, root, input, result, pr
 			return false, fmt.Errorf("unknown delivery stage %q", stage.Kind)
 		}
 	}
-	if profile.Runner == "langgraph" {
+	if profile.Runner == "langgraph" && !zdrActive() {
 		return runAgentGraph(ctx, cfg.LangGraphPython, stages, executeStage)
 	}
 	for _, stage := range stages {
@@ -1479,6 +1479,9 @@ func workflowReview(dir string) (ReviewResult, error) {
 	return out, nil
 }
 func workflowApply(dir, path string) error {
+	if zdrActive() {
+		return retentionBlocked()
+	}
 	review, err := workflowReview(dir)
 	if err != nil {
 		return err

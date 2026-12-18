@@ -81,6 +81,9 @@ func (a *App) previewFile(reader *bufio.Reader, node *Node, restore func()) erro
 }
 
 func (a *App) editPickerFile(node *Node, restore func()) error {
+	if zdrActive() {
+		return retentionBlocked()
+	}
 	original, info, err := a.readPickerText(node)
 	if err != nil {
 		return err

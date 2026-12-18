@@ -248,6 +248,9 @@ func (a *App) render() {
 	}
 	selected, _ := a.selectedFiles()
 	status := a.status
+	if zdrActive() {
+		status = "ZDR (RAM only, read-only workspace) · " + status
+	}
 	if a.busy {
 		status = loadingSymbol(a.spinnerFrame) + " " + a.spinnerMessage
 	}

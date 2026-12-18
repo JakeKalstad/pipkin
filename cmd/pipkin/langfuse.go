@@ -17,6 +17,9 @@ import (
 )
 
 func langfuseURL(cfg Config) string {
+	if zdrActive() {
+		return ""
+	}
 	if configured := strings.TrimSpace(cfg.LangfuseURL); configured != "" {
 		return configured
 	}
@@ -96,6 +99,9 @@ func recordLLMCall(ctx context.Context, cfg Config, operation string, job *Workf
 // reportLangfuse sends OTLP/HTTP spans to Langfuse v4. Text capture is opt-in.
 // Tracing is optional, and a failed export must not fail a project run.
 func reportLangfuse(cfg Config, job WorkflowJob, calls ...llmCall) error {
+	if zdrActive() {
+		return nil
+	}
 	base := langfuseURL(cfg)
 	publicEnv := cfg.LangfusePublicKeyEnv
 	if publicEnv == "" {

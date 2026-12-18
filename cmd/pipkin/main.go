@@ -345,7 +345,7 @@ func loadProviderConfig(selectedProfile string) Config {
 			c.configError = fmt.Errorf("invalid token prices for %s", name)
 		}
 	}
-	if os.Getenv("PIPKIN_TRUST_CATALOG_PRICES") == "1" {
+	if !zdrActive() && os.Getenv("PIPKIN_TRUST_CATALOG_PRICES") == "1" {
 		if snapshot, err := readCatalog(catalogPath()); err == nil {
 			c.catalog = &snapshot
 		}
@@ -1360,9 +1360,22 @@ func runCLI(root, manifest, output, promptFile string, doLLM, showHidden bool, c
 }
 
 func main() {
-	if err := loadEnvironment(); err != nil {
-		fmt.Fprintln(os.Stderr, "Pipkin environment:", err)
-		os.Exit(1)
+	if handled, code := retentionLaunch(); handled {
+		os.Exit(code)
+	}
+	if !zdrActive() {
+		if err := loadEnvironment(); err != nil {
+			fmt.Fprintln(os.Stderr, "Pipkin environment:", err)
+			os.Exit(1)
+		}
+		if mode := os.Getenv("PIPKIN_RETENTION"); mode != "" && mode != "standard" {
+			fmt.Fprintln(os.Stderr, "Set PIPKIN_RETENTION explicitly before launch")
+			os.Exit(2)
+		}
+	}
+	if zdrActive() && len(os.Args) > 1 && (os.Args[1] == "models" || os.Args[1] == "benchmark" || os.Args[1] == "model-lab") {
+		fmt.Fprintln(os.Stderr, retentionBlocked())
+		os.Exit(2)
 	}
 	if len(os.Args) > 1 && os.Args[1] == "models" {
 		if err := runCatalog(os.Args[2:], os.Stdout); err != nil {
@@ -1419,12 +1432,21 @@ func main() {
 	projectMode := flag.Bool("project", false, "show project profile and source")
 	projectType := flag.String("project-profile", "", "save a workspace profile")
 	initialProject := flag.String("init-project", "", "initialise a repository with the chosen profile")
+	retentionInfo := flag.Bool("retention-status", false, "report effective process retention policy")
 	showVersion := flag.Bool("version", false, "print build version")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: pipkin [flags] [workspace]\n       pipkin model-lab --help\n       pipkin benchmark --help\n       pipkin models --help")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	if *retentionInfo {
+		retentionStatus()
+		return
+	}
+	if zdrActive() && (*recoverJob != "" || *gitDiffJob != "" || *reviewJob != "" || *applyJob != "" || *output != "" || *zipMode || *llmMode || *workflowMode || *mkdocsMode || *workbook != "" || *projectType != "" || *initialProject != "") {
+		fmt.Fprintln(os.Stderr, retentionBlocked(), "Use web, TUI, MCP or snippet for live ZDR sessions.")
+		os.Exit(2)
+	}
 	if *recoverJob != "" {
 		if !*confirmRecovery {
 			fmt.Fprintln(os.Stderr, "Recovery requires --confirm-recovery; the candidate has not completed agentic review.")
@@ -1589,7 +1611,7 @@ func main() {
 		_ = json.NewEncoder(os.Stdout).Encode(info)
 		return
 	}
-	if !*workflowMode && !*mkdocsMode && !*zipMode && !*llmMode {
+	if !zdrActive() && !*workflowMode && !*mkdocsMode && !*zipMode && !*llmMode {
 		if err := ensureProject(cwd); err != nil {
 			fmt.Fprintln(os.Stderr, "Pipkin project:", err)
 		}
@@ -1709,6 +1731,10 @@ func main() {
 					a.prompt += key
 				}
 			}
+			continue
+		}
+		if zdrActive() && len(key) == 1 && strings.Contains("MOeWJImgGiD", key) {
+			a.status = "ZDR: action disabled; use free prompt or delivery; workspace is read-only"
 			continue
 		}
 		n := a.active()

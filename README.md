@@ -1,5 +1,8 @@
 # Pipkin
 
+**Private inference / ZDR:** see [Data retention and private inference](docs/data-retention.md) for the standalone Linux quickstart, launch policy, Tunnelbun environment contract, and verification drill.
+
+
 **Web Console:** Open `/overview` for workspace operations, `/models` for model discovery, `/settings` for provider profiles and cumulative budgets, and `/experiments` for guided A/B testing. See the [Web Console guide](docs/web-console.md).
 
 **Your workspace. Your models. Your decisions.**
