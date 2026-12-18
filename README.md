@@ -1,12 +1,5 @@
 # Pipkin
 
-**Private inference / ZDR:** see [Data retention and private inference](docs/data-retention.md) for the standalone Linux quickstart, launch policy, Tunnelbun environment contract, and verification drill.
-
-
-**Web Console:** Open `/overview` for workspace operations, `/models` for model discovery, `/settings` for provider profiles and cumulative budgets, and `/experiments` for guided A/B testing. See the [Web Console guide](docs/web-console.md).
-
-**Your workspace. Your models. Your decisions.**
-
 **Local-first AI workspaces and model development — from one laptop to a distributed GPU cluster.**
 
 <p align="center">
@@ -21,6 +14,8 @@ Enable **Model Lab**, turn recurring tasks into reusable output contracts and re
 
 [**Quickstart**](QUICKSTART.md) · [Model Lab guide](docs/model-lab.md) · [Ticket triage demo](examples/model-lab/ticket-demo/README.md) · [Kubernetes guide](docs/kubernetes.md) · [Distributed training](docs/distributed-training.md) · [Releases](https://github.com/JakeKalstad/pipkin/releases)
 
+
+**Web Console:** Open `/overview` for workspace operations, `/models` for model discovery, `/settings` for provider profiles and cumulative budgets, and `/experiments` for guided A/B testing. See the [Web Console guide](docs/web-console.md).
 
 **Safety and recovery:** See the [hardening and interrupted-apply recovery guide](docs/hardening.md) for concurrent review protection, archive validation and recovery procedures.
 
