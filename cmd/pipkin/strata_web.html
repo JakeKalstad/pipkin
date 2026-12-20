@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{if and .Enabled (eq .View "hardware")}}<meta http-equiv="refresh" content="5">{{end}}
+  <title>Pipkin · Strata</title>
+  <style>
+    :root { color-scheme: dark; --bg:#10191d; --panel:#19262b; --border:#344951; --muted:#b6c9c7; --accent:#a3edd0; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:#eef2f5; font:15px/1.5 system-ui,sans-serif; }
+    header { padding:1rem max(1rem,calc((100% - 1120px)/2)); border-bottom:1px solid var(--border); display:flex; flex-wrap:wrap; gap:1.1rem; }
+    main { max-width:1120px; margin:auto; padding:1.5rem 1rem 4rem; }
+    h1 { font-size:2rem; margin:.3rem 0; } h2 { font-size:1.25rem; margin:0 0 .7rem; }
+    a { color:var(--accent); } p,small { color:var(--muted); } .panel { border:1px solid var(--border); border-radius:10px; padding:1.1rem; margin:1rem 0; background:var(--panel); }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:1rem; }
+    .fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:.8rem; }
+    label { display:block; font-weight:600; } input:not([type=checkbox]),select { display:block; width:100%; border:1px solid var(--border); background:var(--bg); color:inherit; border-radius:6px; padding:.6rem; margin-top:.35rem; font:inherit; }
+    button,.button { display:inline-block; padding:.55rem .9rem; border:1px solid var(--border); background:var(--bg); color:var(--accent); border-radius:7px; text-decoration:none; font:inherit; cursor:pointer; }
+    button.primary,.button.primary { background:var(--accent); color:var(--bg); font-weight:700; } button:disabled { opacity:.45; cursor:not-allowed; }
+    .actions { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; margin-top:.8rem; }
+    .stat { font-size:1.6rem; font-weight:700; margin:.2rem 0; } .muted {color:var(--muted);}
+    .scroll { overflow:auto; } table { width:100%; border-collapse:collapse; text-align:left; } td,th { padding:.65rem; border-bottom:1px solid var(--border); } th {color:var(--muted);font-size:.85rem;}
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--bg); border-radius:6px; padding:1rem; max-height:430px; overflow:auto; }
+    meter { width:100%; } .warning {color:#ffcc96;} .good {color:var(--accent);} .check { margin:.7rem 0; font-weight:400; }
+  </style>
+</head>
+<body>
+<header><a href="/overview"><strong>Pipkin</strong></a><a href="/model-lab">Model Lab</a><a href="/models">Models</a><a href="/settings">Settings</a><span>Strata</span></header>
+<main>
+  <h1>Strata</h1>
+  <nav class="actions"><a class="button{{if ne .View "hardware"}} primary{{end}}" href="/strata">Setup &amp; benchmarks</a><a class="button{{if eq .View "hardware"}} primary{{end}}" href="/strata?view=hardware">Live hardware</a></nav>
+  {{if not .Enabled}}
+  <section class="panel"><h2>Enable local execution</h2><p>Start Pipkin with <code>PIPKIN_MODEL_LAB_WEB=1</code> on your trusted local host. Guided installs and model starts additionally require <code>PIPKIN_STRATA_WEB=1</code>. Container and ZDR execution remain unavailable.</p></section>
+  {{else}}
+  <div class="grid">
+    <section class="panel"><small>System RAM available / total</small><div class="stat">{{memory .Hardware.RAMAvailableMiB}}</div><small>{{memory .Hardware.RAMTotalMiB}} total · {{.Hardware.CPUThreads}} CPU threads</small></section>
+    <section class="panel"><small>Home filesystem free</small><div class="stat">{{memory .Hardware.DiskFreeMiB}}</div><small>{{.Hardware.DiskPath}}</small></section>
+    <section class="panel"><small>NVIDIA devices observed</small><div class="stat">{{len .Hardware.GPUs}}</div><small>Sample: {{.Hardware.Observed}}</small></section>
+  </div>
+  {{if .Hardware.Warning}}<p class="warning">{{.Hardware.Warning}}</p>{{end}}
+  {{if eq .View "hardware"}}
+  <section class="panel"><h2>Physical GPUs</h2><p>Refreshes every 5 seconds. Sensors missing from the driver are unavailable.</p>
+  <div class="scroll"><table><thead><tr><th>Device</th><th>VRAM used / total</th><th>VRAM free</th><th>GPU utilization</th><th>Temperature</th></tr></thead><tbody>
+  {{range .Hardware.GPUs}}<tr><td>{{.Name}}</td><td>{{memory .UsedMiB}} / {{memory .TotalMiB}}{{if and .UsedMiB .TotalMiB}}<meter min="0" max="{{.TotalMiB}}" value="{{.UsedMiB}}"></meter>{{end}}</td><td>{{memory .FreeMiB}}</td><td>{{metric .Utilization "%"}}</td><td>{{metric .Temperature " °C"}}</td></tr>{{else}}<tr><td colspan="5">No readable NVIDIA sensors.</td></tr>{{end}}
+  </tbody></table></div></section>
+  <section class="panel"><h2>Live Strata serving</h2>
+    <form method="get" action="/strata"><input type="hidden" name="view" value="hardware"><label>Local profile<select name="profile">{{range .StrataProfiles}}<option value="{{.Name}}" {{if eq .Name $.Profile}}selected{{end}}>{{.Name}} · {{.Model}}</option>{{end}}</select></label><button>Choose profile</button></form>
+    {{if .TelemetryError}}<p class="warning">{{.TelemetryError}}</p>{{end}}
+    {{with .Telemetry}}<div class="grid"><div><small>Model / instance</small><p>{{.Model.ID}} · {{.Instance.State}}</p><small>Loaded: {{boolean .Model.Loaded}}</small><br><small>Context: {{metric .Model.Context " tokens"}}</small></div><div><small>Answer rate</small><div class="stat">{{rate .Rates.Answer}} tok/s</div></div><div><small>Prefill rate</small><div class="stat">{{rate .Rates.Prefill}} tok/s</div></div><div><small>Active / queued</small><div class="stat">{{metric .Work.Active ""}} / {{metric .Work.Queued ""}}</div></div></div>{{end}}
+  </section>
+  {{else}}
+  <section class="panel"><h2>Terminal installation</h2><p>{{.Runtime}}</p>
+    {{if .InstallReady}}<p>Reviewed installer: <code>{{.InstallerPath}}</code><br>SHA-256: <code>{{.InstallerDigest}}</code></p>
+    <form method="post"><input type="hidden" name="csrf" value="{{.Token}}"><label class="check"><input type="checkbox" name="confirm" value="yes" required> Execute the reviewed installer as my ordinary user.</label><button name="action" value="install" {{if or .Running (not .Mutations)}}disabled{{end}}>Install Strata Terminal</button></form>
+    {{else}}<p>To install from this page, download and inspect the official script first. Set <code>PIPKIN_STRATA_INSTALLER</code> to its absolute path and <code>PIPKIN_STRATA_INSTALLER_SHA256</code> to its reviewed digest; restart Pipkin.</p>{{end}}
+    {{if not .Mutations}}<p class="warning">Runtime mutations are disabled. Set <code>PIPKIN_STRATA_WEB=1</code> to enable approved install, start and stop actions.</p>{{end}}
+    <form method="post" class="actions"><input type="hidden" name="csrf" value="{{.Token}}"><button name="action" value="doctor" {{if .Running}}disabled{{end}}>Doctor</button><button name="action" value="models" {{if .Running}}disabled{{end}}>Installed models</button><button name="action" value="downloads" {{if .Running}}disabled{{end}}>Download progress</button></form>
+  </section>
+  <section class="panel"><h2>Hardware-aware model choices</h2>
+    <p>Conservative NVIDIA and system RAM screening. Disk threshold assumes a fresh download on your home filesystem; other storage, cached files, backend support and context can change the upstream verdict. Nothing is downloaded until you approve a plan.</p>
+    <div class="scroll"><table><thead><tr><th>Model</th><th>Screening RAM / free VRAM</th><th>Disk budget</th><th>Result</th></tr></thead><tbody>
+    {{range .Recommendations}}<tr><td><strong>{{.Label}}</strong><br><small>{{.Note}}</small></td><td>{{.RAMGiB}} / {{.VRAMGiB}} GiB</td><td>{{.DiskGiB}} GiB</td><td><strong {{if .Eligible}}class="good"{{end}}>{{.Verdict}}</strong><br><small>{{.Reason}}</small></td></tr>{{end}}
+    </tbody></table></div><small>Model families and memory tiers: <a href="https://github.com/Niko1221/Strata/blob/main/docs/MODELS.md">Strata model guide</a>. Screening is not a hardware or model compatibility guarantee.</small>
+  </section>
+  <section class="panel"><h2>Preview a model launch</h2>
+    <form method="post"><input type="hidden" name="csrf" value="{{.Token}}"><div class="fields">
+      <label>Model<select name="candidate">{{range .Recommendations}}<option value="{{.Family}}|{{.Model}}" {{if eq (printf "%s|%s" .Family .Model) $.DefaultCandidate}}selected{{end}}>{{.Label}}{{if .Eligible}} — suggested{{end}}</option>{{end}}</select></label>
+      <label>Launch / profile name<input name="name" value="strata-local" required></label><label>Context (tokens)<input type="number" name="context" value="8192" min="1024" required></label>
+      <label>Parallel requests<input type="number" name="parallel" value="1" min="1" max="64" required></label><label>Local port<input type="number" name="port" value="8080" min="1024" max="65535" required></label>
+      <label>Existing model path (optional)<input name="model-path" placeholder="/absolute/model/path"></label><label>Download directory (optional)<input name="data-dir" placeholder="/absolute/download/directory"></label>
+      <label>GPU indices (optional)<input name="gpu" placeholder="0"></label><label>API key environment variable (optional)<input name="key-env" placeholder="STRATA_API_KEY"></label><label>Exact API model ID (optional)<input name="api-model"></label>
+      <label>Context bytes<input name="context-bytes" type="number" value="16000" min="1" required></label><label>Output tokens<input name="output-tokens" type="number" value="2048" min="1" required></label>
+    </div><div class="actions"><button class="primary" name="action" value="plan" {{if .Running}}disabled{{end}}>Preview upstream plan</button></div></form>
+    {{if .PlanID}}<h3>Review configuration preview</h3><pre>{{.PlanOutput}}</pre><form method="post"><input type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="plan-id" value="{{.PlanID}}"><label class="check"><input type="checkbox" name="confirm" value="yes" required> Authorize the model downloads, hardware tuning and loopback server launch shown above.</label><button class="primary" name="action" value="start" {{if or .Running (not .Mutations)}}disabled{{end}}>Download &amp; start</button></form>{{end}}
+  </section>
+  <section class="panel"><h2>Manage a named launch</h2><form method="post"><input type="hidden" name="csrf" value="{{.Token}}"><label>Launch name<input name="name" value="strata-local" required></label><label class="check"><input type="checkbox" name="confirm" value="yes" required> Stop this launch, interrupting its in-flight requests.</label><button name="action" value="status" formnovalidate {{if .Running}}disabled{{end}}>Check status</button> <button name="action" value="stop" {{if or .Running (not .Mutations)}}disabled{{end}}>Stop launch</button></form></section>
+  <section class="panel"><h2>Strata vs vLLM benchmark</h2><p>Run the same bundled prompts, output cap and alternating order. Results report end-to-end latency, server-reported tokens and an exact-answer check; no workspace files are sent. Select one arm for isolated testing if the GPU cannot hold two servers.</p>
+    <form method="post"><input type="hidden" name="csrf" value="{{.Token}}"><div class="fields"><label>Strata profile<select name="strata-profile"><option value="">Skip Strata</option>{{range .StrataProfiles}}<option value="{{.Name}}">{{.Name}} · {{.Model}}</option>{{end}}</select></label><label>vLLM profile<select name="vllm-profile"><option value="">Skip vLLM</option>{{range .VLLMProfiles}}<option value="{{.Name}}">{{.Name}} · {{.Model}}</option>{{end}}</select></label><label>Repetitions<input name="runs" type="number" value="3" min="1" max="10"></label><label>Output cap<input name="max-tokens" type="number" value="256" min="16" max="2048"></label></div><label class="check"><input type="checkbox" name="confirm" value="yes" required> Send synthetic prompts to the chosen local endpoints.</label><button name="action" value="benchmark" {{if .Running}}disabled{{end}}>Run benchmark</button></form>
+    {{with .Benchmark}}<h3>Latest benchmark report</h3><small>{{.Created}} · {{.Repetitions}} repetitions · {{.MaxTokens}} token cap</small>
+    <div class="scroll"><table><thead><tr><th>Runtime / model</th><th>Completed</th><th>Median latency (ms)</th><th>Mean request tok/s</th><th>Exact answers</th></tr></thead><tbody>{{range .Summaries}}<tr><td>{{.Arm}} · {{.Model}}<br><small>{{.Profile}}</small></td><td>{{.Completed}} / {{.Attempts}}</td><td>{{rate .MedianLatencyMS}}</td><td>{{rate .MeanRequestTokensPerSecond}}<br><small>{{.UsageKnown}} usage samples</small></td><td>{{.ExactMatches}} / {{.Checked}}</td></tr>{{end}}</tbody></table></div><p>{{.Note}}</p><small>Saved report: {{$.BenchmarkPath}}</small>{{end}}
+  </section>
+  <section class="panel"><h2>Current operation</h2><p role="status">{{.Status}}</p><div class="actions"><a class="button" href="/strata#operation">Refresh output</a>{{if .Running}}<form method="post"><input type="hidden" name="csrf" value="{{.Token}}"><button name="action" value="cancel">Cancel command</button></form>{{end}}</div><div id="operation"></div>{{if .Truncated}}<p>Showing the latest 128 KiB of output.</p>{{end}}<pre>{{.Log}}</pre><small>Cancellation stops the local command; inspect upstream status/downloads to see whether background work remains.</small></section>
+  {{end}}
+  {{end}}
+</main>
+</body>
+</html>
