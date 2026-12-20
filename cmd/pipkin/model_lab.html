@@ -317,6 +317,31 @@
             </div>
         </section>{{end}}
         {{if or (not $group) (eq $group "setup")}}<section class="panel">
+            <h2>Strata local inference</h2>
+            <p><a class="button primary" href="/strata">Manage Strata models, hardware and benchmarks</a></p>
+            <p>Run larger supported models with Niko1221/Strata. Install, preview and start a model from the Strata console or terminal; use these diagnostics to inspect the installed engine, model files, downloads and live hardware.</p>
+            <pre>pipkin strata plan --family qwen --model q2_0
+pipkin strata start --family qwen --model q2_0 --confirm-download
+pipkin --provider-profile strata-local --web .</pre>
+            <form method="post">
+                <input type="hidden" name="csrf" value="{{$token}}">
+                <input type="hidden" name="group" value="{{$group}}">
+                <input type="hidden" name="confirm" value="yes">
+                <button name="guided" value="strata-doctor" {{if $running}}disabled{{end}}>Check Strata installation</button>
+                <button name="guided" value="strata-models" {{if $running}}disabled{{end}}>Installed models</button>
+                <button name="guided" value="strata-downloads" {{if $running}}disabled{{end}}>Download progress</button>
+            </form>
+            <form method="post">
+                <input type="hidden" name="csrf" value="{{$token}}">
+                <input type="hidden" name="group" value="{{$group}}">
+                <input type="hidden" name="confirm" value="yes">
+                <label>Local HTTP port <input type="number" name="port" min="1024" max="65535" value="8080" required></label>
+                <label>Credential environment variable (optional) <input name="key-env" placeholder="STRATA_TELEMETRY_KEY"></label>
+                <button name="guided" value="strata-monitor" {{if $running}}disabled{{end}}>Read hardware and serving snapshot</button>
+            </form>
+            <small>Diagnostics appear in the current job output. No server is started or stopped from this panel. See <code>docs/strata.md</code>.</small>
+        </section>
+        <section class="panel">
             <h2>Dependency health</h2>
             <p>Local execution is the default. For optional remote GPU training and serving, see <a
                     href="/help#model-lab">Model Lab help</a> and <code>docs/kubernetes.md</code>. CLI:

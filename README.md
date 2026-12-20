@@ -23,6 +23,20 @@ Enable **Model Lab**, turn recurring tasks into reusable output contracts and re
 
 Use `pipkin models refresh`, `pipkin models list --provider anthropic` and `pipkin models discover --provider anthropic` to browse public metadata and account-accessible models. Create named profiles in the Models web page or via `pipkin models add-profile`; open the TUI model picker (`m`, then `c`) for the cached catalogue. Configure cumulative budgets and stage routing, then run `pipkin benchmark --spec examples/benchmarks/experiment.json` for a dry run. See [Models, budgets and experiments](docs/experiments.md) for working commands, pricing safety, benchmark reports and dependency audit instructions.
 
+## Run larger models with Strata
+
+Manage [Niko1221/Strata](https://github.com/Niko1221/Strata) directly with `pipkin strata plan`, `pipkin strata start`, `pipkin strata status` and `pipkin strata stop`. The start command delegates model download and hardware tuning to Strata, verifies the server, and creates a selectable provider profile. See the [Strata inference guide](docs/strata.md) for installation, diagnostics, manual server connections and limits.
+
+Open **Model Lab → Strata** for guided setup, model recommendations, live
+hardware monitoring and local Strata/vLLM benchmarking:
+
+```sh
+PIPKIN_MODEL_LAB_WEB=1 PIPKIN_STRATA_WEB=1 pipkin --web .
+```
+
+See [Strata inference](docs/strata.md) for installer approval, hardware screening
+and reproducible benchmarks.
+
 ## Develop locally
 
 ```sh
@@ -41,7 +55,7 @@ Use **Preview plan** in Model Lab before submitting optional compute workloads. 
 | AI workspace | Selective file context, snippets, persistent conversations, saved ZIP deliveries, per-file diffs, approvals, conflict detection and backups |
 | Software and knowledge work | Software, research, grant, pitch and job-search profiles; Git history; reusable Markdown instructions and skills; CSV/XLSX editing; MkDocs exports |
 | Agents and orchestration | Standard requests, multi-pass review, project-specific workflows and optional LangGraph; selected hosted tools for web research and Python execution |
-| Bring your own models | OpenAI, Anthropic, xAI, DigitalOcean, vLLM and compatible endpoints; named provider profiles and token usage tracking |
+| Bring your own models | OpenAI, Anthropic, xAI, DigitalOcean, vLLM, Strata and compatible endpoints; named provider profiles and token usage tracking |
 | Structured inference | JSON Schema, choices, regex, grammar and raw-text contracts; validation and compatible vLLM constrained decoding |
 | Dataset development | Teacher-generated examples, manual review, deduplication, immutable registry entries and explicit export of approved deliveries |
 | Model development | Supervised LoRA/QLoRA, independent holdout evaluation, adapter registration, vLLM serving, quality-gated promotion and optional active-model routing |

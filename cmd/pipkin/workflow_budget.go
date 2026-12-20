@@ -257,7 +257,7 @@ func stageConfig(base Config, profile AgentProfile, stage deliveryStage) (Config
 	if !c.supportsAgentic() || strings.TrimSpace(c.Model) == "" {
 		return c, fmt.Errorf("invalid stage provider profile %q", name)
 	}
-	defaults := map[string][2]string{"openai": {"https://api.openai.com/v1", "OPENAI_API_KEY"}, "openai-archive": {"https://api.openai.com/v1", "OPENAI_API_KEY"}, "anthropic": {"https://api.anthropic.com/v1", "ANTHROPIC_API_KEY"}, "xai": {"https://api.x.ai/v1", "XAI_API_KEY"}, "digitalocean": {"https://inference.do-ai.run/v1", "DIGITALOCEAN_INFERENCE_KEY"}, "vllm": {"http://127.0.0.1:8000/v1", ""}}
+	defaults := map[string][2]string{"openai": {"https://api.openai.com/v1", "OPENAI_API_KEY"}, "openai-archive": {"https://api.openai.com/v1", "OPENAI_API_KEY"}, "anthropic": {"https://api.anthropic.com/v1", "ANTHROPIC_API_KEY"}, "xai": {"https://api.x.ai/v1", "XAI_API_KEY"}, "digitalocean": {"https://inference.do-ai.run/v1", "DIGITALOCEAN_INFERENCE_KEY"}, "vllm": {localProviderBase("vllm"), ""}, "strata": {localProviderBase("strata"), ""}}
 	d := defaults[c.Provider]
 	if c.BaseURL == "" {
 		c.BaseURL = d[0]

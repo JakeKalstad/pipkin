@@ -178,6 +178,9 @@ var labActions = []labAction{
 }
 
 func guidedLabArgs(action string, values func(string) string) ([]string, error) {
+	if strings.HasPrefix(action, "strata-") {
+		return guidedStrataDiagnostics(action, values)
+	}
 	if strings.HasPrefix(action, "compute-") {
 		return computeGuidedArgs(action, values)
 	}
@@ -376,7 +379,9 @@ func (s *labWebState) page(w http.ResponseWriter, r *http.Request, token string,
 		}
 		go func() {
 			var err error
-			if args[0] == "doctor" {
+			if args[0] == "strata" {
+				err = strataRuntime(ctx, args[1:], log, log, executeStrata)
+			} else if args[0] == "doctor" {
 				err = labDoctor(ctx, args[1:], log)
 			} else if cmd == nil {
 				cmd, err = checkedLabCommand(ctx, args)

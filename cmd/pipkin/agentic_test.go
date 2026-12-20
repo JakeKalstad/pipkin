@@ -152,6 +152,15 @@ func TestAgenticWorkflowReviewsDraft(t *testing.T) {
 }
 
 func TestVLLMAgenticDelivery(t *testing.T) {
+	testLocalAgenticDelivery(t, "vllm")
+}
+
+func TestStrataAgenticDelivery(t *testing.T) {
+	testLocalAgenticDelivery(t, "strata")
+}
+
+func testLocalAgenticDelivery(t *testing.T, provider string) {
+	t.Helper()
 	root := t.TempDir()
 	output := t.TempDir()
 	input := filepath.Join(output, "input.zip")
@@ -208,7 +217,7 @@ func TestVLLMAgenticDelivery(t *testing.T) {
 		fmt.Fprintf(w, `{"usage":{"prompt_tokens":20,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":8}},"choices":[{"message":{"content":%q}}]}`, payload)
 	}))
 	defer server.Close()
-	if err := os.WriteFile(config, []byte(fmt.Sprintf(`{"provider":"vllm","base_url":%q,"model":"local-model"}`, server.URL+"/v1")), 0600); err != nil {
+	if err := os.WriteFile(config, []byte(fmt.Sprintf(`{"provider":%q,"base_url":%q,"model":"local-model"}`, provider, server.URL+"/v1")), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg := loadConfig()

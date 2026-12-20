@@ -596,8 +596,8 @@ func consoleWorkspaceKey(root string) string {
 func consoleProfileRoute(p ProviderProfile) (Config, error) {
 	c := Config{Provider: p.Provider, BaseURL: p.BaseURL, Model: p.Model, APIKeyEnv: p.APIKeyEnv}
 	var defaults ProviderProfile
-	if p.Provider == "vllm" {
-		defaults = ProviderProfile{BaseURL: "http://127.0.0.1:8000/v1"}
+	if isLocalProvider(p.Provider) {
+		defaults = ProviderProfile{BaseURL: localProviderBase(p.Provider)}
 	} else {
 		provider := p.Provider
 		if provider == "openai-archive" {

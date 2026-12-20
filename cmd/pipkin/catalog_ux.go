@@ -172,6 +172,9 @@ func catalogDiscoveryConfig(provider, profile string) (Config, error) {
 	if profile != "" {
 		return Config{}, errors.New("choose --provider or --profile, not both")
 	}
+	if provider == "strata" {
+		return Config{Provider: provider, BaseURL: localProviderBase(provider)}, nil
+	}
 	p, ok := officialCatalogRoute(provider)
 	if !ok {
 		return Config{}, errors.New("use a configured profile or current environment for local/custom providers")

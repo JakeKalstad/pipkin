@@ -71,7 +71,7 @@ func exportMkDocs(ctx context.Context, root string, files []*Node, prompt string
 	if err != nil {
 		return result, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, inferenceTimeout(cfg, 5*time.Minute))
 	defer cancel()
 	job := WorkflowJob{Root: root, Created: time.Now().UTC().Format(time.RFC3339Nano), Provider: cfg.Provider, Model: cfg.Model, Status: "completed", Operation: "mkdocs", Instructions: guidance, ContextOmitted: result.Omitted}
 	trace := &llmTrace{}

@@ -253,8 +253,11 @@ func discoverModels(ctx context.Context, cfg Config, client *http.Client) ([]dis
 }
 func runCatalog(args []string, w io.Writer) error {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		fmt.Fprintln(w, "Usage: pipkin models refresh | list [--provider ID] [--search TEXT] [--json] | discover [--provider ID | --profile NAME] [--json] | price --provider ID --model ID | add-profile [--provider ID | --profile NAME | --from-current] --model ID --name NAME")
+		fmt.Fprintln(w, "Usage: pipkin models refresh | list [--provider ID] [--search TEXT] [--json] | discover [--provider ID | --profile NAME] [--json] | connect-strata --name NAME [--base-url URL] [--model ID] [--key-env ENV] | price --provider ID --model ID | add-profile [--provider ID | --profile NAME | --from-current] --model ID --name NAME")
 		return nil
+	}
+	if args[0] == "connect-strata" {
+		return runStrataConnect(args[1:], w)
 	}
 	f := flag.NewFlagSet("models "+args[0], flag.ContinueOnError)
 	f.SetOutput(w)

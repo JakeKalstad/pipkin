@@ -11,6 +11,29 @@ Choose one inference provider, then add optional LangGraph, Langfuse or Model La
 
 Use `pipkin models refresh`, `pipkin models list --provider anthropic` and `pipkin models discover --provider anthropic` to browse public metadata and account-accessible models. Create named profiles in the Models web page or via `pipkin models add-profile`; open the TUI model picker (`m`, then `c`) for the cached catalogue. Configure cumulative budgets and stage routing, then run `pipkin benchmark --spec examples/benchmarks/experiment.json` for a dry run. See [Models, budgets and experiments](docs/experiments.md) for working commands, pricing safety, benchmark reports and dependency audit instructions.
 
+## Fast path: connect Strata for hybrid-memory inference
+
+Install the Niko1221/Strata Terminal using the [Strata guide](docs/strata.md), then install Pipkin with `make install-local`:
+
+```sh
+pipkin strata doctor
+pipkin strata plan --family qwen --model q2_0 --context 8192
+pipkin strata start --family qwen --model q2_0 --context 8192 --confirm-download
+pipkin --provider-profile strata-local --web .
+```
+
+Choose the model and context to suit your hardware and review the upstream plan before confirming downloads. Stop the named launch with `pipkin strata stop --confirm`. If you already have a running compatible server, use `pipkin models connect-strata --name strata-local` instead.
+
+For guided web setup instead:
+
+```sh
+PIPKIN_MODEL_LAB_WEB=1 PIPKIN_STRATA_WEB=1 pipkin --web .
+```
+
+Open **Model Lab → Strata** to preview a suggested model, approve its launch,
+view live hardware and compare local runtime performance. See the
+[Strata guide](docs/strata.md) for details.
+
 ## Fast path: connect a hosted provider
 
 ```sh

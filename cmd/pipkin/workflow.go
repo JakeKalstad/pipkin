@@ -825,7 +825,7 @@ func workflowSendConfigured(ctx context.Context, root string, files []*Node, pro
 	emit(ctx, workflowEvent{Type: "job", Job: dir, Message: "Session saved"})
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, workflowInferenceTimeout(cfg, agentProfile, 15*time.Minute))
 	defer cancel()
 	trace := &llmTrace{}
 	ctx = context.WithValue(ctx, llmTraceKey{}, trace)
@@ -911,7 +911,7 @@ func agenticDelivery(ctx context.Context, cfg Config, root, input, result, promp
 }
 
 func runAgenticDelivery(ctx context.Context, cfg Config, root, input, result, prompt string, profile AgentProfile, job *WorkflowJob) error {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, workflowInferenceTimeout(cfg, profile, 15*time.Minute))
 	defer cancel()
 	if err := cfg.WorkflowBudget.validate(); err != nil {
 		return err

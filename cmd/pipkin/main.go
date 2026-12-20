@@ -209,7 +209,7 @@ func (c Config) hostedArchive(agentic bool) bool {
 
 func (c Config) supportsAgentic() bool {
 	switch c.Provider {
-	case "openai", "openai-archive", "vllm", "xai", "anthropic", "digitalocean":
+	case "openai", "openai-archive", "vllm", "strata", "xai", "anthropic", "digitalocean":
 		return true
 	default:
 		return false
@@ -284,8 +284,8 @@ func loadProviderConfig(selectedProfile string) Config {
 	}
 	var base, keyEnv string
 	switch c.Provider {
-	case "vllm":
-		base = "http://127.0.0.1:8000/v1"
+	case "vllm", "strata":
+		base = localProviderBase(c.Provider)
 	case "anthropic":
 		base, keyEnv = "https://api.anthropic.com/v1", "ANTHROPIC_API_KEY"
 		if c.Model == "" {
@@ -656,7 +656,7 @@ func completeMessages(ctx context.Context, cfg Config, system string, messages [
 		return "", err
 	}
 	key := os.Getenv(cfg.APIKeyEnv)
-	if key == "" && (cfg.Provider != "vllm" || cfg.APIKeyEnv != "") {
+	if key == "" && (!isLocalProvider(cfg.Provider) || cfg.APIKeyEnv != "") {
 		return "", fmt.Errorf("missing %s", cfg.APIKeyEnv)
 	}
 	operation := "chat-completions"
@@ -730,7 +730,7 @@ func completeMessages(ctx context.Context, cfg Config, system string, messages [
 		return "", e
 	}
 	defer recordLLMCall(ctx, cfg, operation, job, &err, traceInput, &traceReply)()
-	resp, e := providerHTTP.Do(req)
+	resp, e := textProviderHTTP(cfg).Do(req)
 	if e != nil {
 		return "", e
 	}
@@ -861,7 +861,7 @@ func runSnippet() error {
 	if !cfg.supportsAgentic() {
 		return errors.New("snippet requests require a text-capable provider")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), inferenceTimeout(cfg, 2*time.Minute))
 	defer cancel()
 	job := WorkflowJob{Created: time.Now().UTC().Format(time.RFC3339Nano), Provider: cfg.Provider, Model: cfg.Model, Status: "completed", Operation: "snippet"}
 	trace := &llmTrace{}
@@ -1316,7 +1316,7 @@ func runCLI(root, manifest, output, promptFile string, doLLM, showHidden bool, c
 		if _, err := cfg.prepareInstructions(root); err != nil {
 			return err
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), inferenceTimeout(cfg, 5*time.Minute))
 		defer cancel()
 		stage, e := os.MkdirTemp(filepath.Dir(output), ".pipkin-cli-*")
 		if e != nil {
@@ -1331,7 +1331,7 @@ func runCLI(root, manifest, output, promptFile string, doLLM, showHidden bool, c
 		switch cfg.Provider {
 		case "openai-archive":
 			err = openAIArchive(ctx, cfg, input, staged, string(prompt), &WorkflowJob{Root: root})
-		case "openai", "vllm", "xai", "anthropic", "digitalocean":
+		case "openai", "vllm", "strata", "xai", "anthropic", "digitalocean":
 			err = sendOpenAI(ctx, cfg, root, input, staged, string(prompt), nil, &WorkflowJob{})
 		case "multipart":
 			err = sendMultipart(ctx, cfg, input, staged, string(prompt))
@@ -1373,9 +1373,16 @@ func main() {
 			os.Exit(2)
 		}
 	}
-	if zdrActive() && len(os.Args) > 1 && (os.Args[1] == "models" || os.Args[1] == "benchmark" || os.Args[1] == "model-lab") {
+	if zdrActive() && len(os.Args) > 1 && (os.Args[1] == "models" || os.Args[1] == "benchmark" || os.Args[1] == "model-lab" || os.Args[1] == "strata") {
 		fmt.Fprintln(os.Stderr, retentionBlocked())
 		os.Exit(2)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "strata" {
+		if err := runStrataRuntime(os.Args[2:], os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "Strata:", err)
+			os.Exit(1)
+		}
+		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "models" {
 		if err := runCatalog(os.Args[2:], os.Stdout); err != nil {
@@ -1435,7 +1442,7 @@ func main() {
 	retentionInfo := flag.Bool("retention-status", false, "report effective process retention policy")
 	showVersion := flag.Bool("version", false, "print build version")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: pipkin [flags] [workspace]\n       pipkin model-lab --help\n       pipkin benchmark --help\n       pipkin models --help")
+		fmt.Fprintln(os.Stderr, "Usage: pipkin [flags] [workspace]\n       pipkin model-lab --help\n       pipkin benchmark --help\n       pipkin models --help\n       pipkin strata --help")
 		flag.PrintDefaults()
 	}
 	flag.Parse()

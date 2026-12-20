@@ -108,7 +108,7 @@ type webPage struct {
 }
 
 var reviewHTML = template.Must(template.New("web.html").Funcs(template.FuncMap{"skillActive": slices.Contains[[]string, string], "freePromptSources": freePromptSources, "usd": displayUSD, "optionalUSD": displayOptionalUSD, "percent": displayPercent, "count": displayCount, "duration": displayDuration, "usdNumber": func(v int64) float64 { return float64(v) / 1e6 }, "priceFields": func() []string { return []string{"input", "output", "cache_read", "cache_write"} }, "experimentArmNumbers": func() []int { return []int{1, 2, 3, 4} }, "derefBool": func(v *bool) bool { return v != nil && *v }, "runtimeProviders": func() []string {
-	return []string{"openai", "anthropic", "xai", "digitalocean", "vllm", "openai-archive"}
+	return []string{"openai", "anthropic", "xai", "digitalocean", "vllm", "strata", "openai-archive"}
 }}).ParseFS(webTemplateFiles, "web.html", "help.html", "console.html"))
 
 type serviceLink struct {
@@ -414,6 +414,8 @@ func webHandlerForRoot(root string) http.Handler {
 		return true
 	}
 	lab := &labWebState{status: "idle"}
+	strata := &strataWebState{status: "Ready"}
+	mux.HandleFunc("/strata", func(w http.ResponseWriter, r *http.Request) { strata.page(w, r, token, protected) })
 	mux.HandleFunc("/model-lab", func(w http.ResponseWriter, r *http.Request) { lab.page(w, r, token, protected) })
 	mux.HandleFunc("GET /help", func(w http.ResponseWriter, r *http.Request) {
 		render(w, webPage{Title: "Help", Root: root, Help: true})

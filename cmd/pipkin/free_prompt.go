@@ -65,7 +65,7 @@ func freePrompt(ctx context.Context, root, prompt string, cfg Config, history []
 		start -= 2
 	}
 	history = history[start:]
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, inferenceTimeout(cfg, 2*time.Minute))
 	defer cancel()
 	job := WorkflowJob{Root: root, Created: time.Now().UTC().Format(time.RFC3339Nano), Provider: cfg.Provider, Model: cfg.Model, Status: "completed", Operation: "free-prompt", Instructions: sources}
 	trace := &llmTrace{}
