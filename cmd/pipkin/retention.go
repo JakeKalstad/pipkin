@@ -89,7 +89,8 @@ func retentionWeb(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Pragma", "no-cache")
-		w.Header().Set("Referrer-Policy", "no-referrer")
+		// Keep same-origin form POST origins intact; never send referrers cross-origin.
+		w.Header().Set("Referrer-Policy", "same-origin")
 		switch r.URL.Path {
 		case "/", "/prompt", "/submit", "/review", "/decision", "/help", "/about", "/overview":
 			next.ServeHTTP(w, r)

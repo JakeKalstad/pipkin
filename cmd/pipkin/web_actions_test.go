@@ -148,3 +148,10 @@ func TestLocalWebBrowserFormOrigin(t *testing.T) {
 		})
 	}
 }
+
+func TestZDRBrowserFormOrigin(t *testing.T) {
+	old := zdrSession
+	zdrSession = t.TempDir()
+	t.Cleanup(func() { zdrSession = old })
+	TestLocalWebBrowserFormOrigin(t)
+}

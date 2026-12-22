@@ -91,17 +91,19 @@ func TestRetentionApplicationPolicy(t *testing.T) {
 		t.Fatal("external runner enabled")
 	}
 	root := t.TempDir()
-	h := webHandlerForRoot(root)
+	h := localWebHost("127.0.0.1:8787", webHandlerForRoot(root))
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest("GET", "/prompt", nil))
+	h.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:8787/prompt", nil))
 	token := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(w.Body.String())
-	if w.Code != 200 || len(token) != 2 || !strings.Contains(w.Body.String(), "Zero data retention") || w.Header().Get("Cache-Control") != "no-store" {
+	if w.Code != 200 || len(token) != 2 || !strings.Contains(w.Body.String(), "Zero data retention") || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Referrer-Policy") != "same-origin" {
 		t.Fatalf("ZDR web rendering failed: %d", w.Code)
 	}
 	form := url.Values{"csrf": {token[1]}, "prompt": {"sensitive fixture"}}
-	req := httptest.NewRequest("POST", "/prompt", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest("POST", "http://127.0.0.1:8787/prompt", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Origin", "http://127.0.0.1:8787")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	var payload map[string]string
@@ -118,14 +120,14 @@ func TestRetentionApplicationPolicy(t *testing.T) {
 	}
 	for _, path := range []string{"/copy", "/settings", "/models", "/experiments", "/model-lab", "/workbook", "/instructions/edit", "/mkdocs", "/git"} {
 		w = httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("POST", path, nil))
+		h.ServeHTTP(w, httptest.NewRequest("POST", "http://127.0.0.1:8787"+path, nil))
 		if w.Code != 403 || w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("%s: %d", path, w.Code)
 		}
 	}
 	for _, path := range []string{"/", "/overview", "/retention"} {
 		w = httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		h.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:8787"+path, nil))
 		if w.Code != 200 {
 			t.Fatalf("%s: %d", path, w.Code)
 		}
