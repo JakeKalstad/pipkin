@@ -52,6 +52,8 @@ type webGitHistory struct {
 }
 
 type webPage struct {
+	WorkspaceImport                                              bool
+	WorkspaceProjects                                            []string
 	ZDR                                                          bool
 	Overview                                                     *consoleOverview
 	ConsoleSettings                                              *consoleSettings
@@ -297,10 +299,14 @@ func webHandlerForRoot(root string) http.Handler {
 	var live sync.Map // key is the absolute delivery directory
 	// Serialize review snapshots and decision changes within this server.
 	var reviewMu sync.Mutex
+	var workspaceMu sync.Mutex
 	scopedJob := func(rel string) (string, error) {
 		dir, err := webJobDir(rel)
 		if err != nil {
 			return "", err
+		}
+		if !strictSessionJob(dir) {
+			return "", retentionBlocked()
 		}
 		b, err := os.ReadFile(filepath.Join(dir, "job.json"))
 		if err != nil {
@@ -323,6 +329,10 @@ func webHandlerForRoot(root string) http.Handler {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		page.Token = token
 		page.ZDR = zdrActive()
+		page.WorkspaceImport = workspaceImportAllowed(root)
+		if page.WorkspaceImport {
+			page.WorkspaceProjects = workspaceProjects(root)
+		}
 		if page.Help {
 			page.ProjectProfiles = projectProfiles
 		}
@@ -387,17 +397,8 @@ func webHandlerForRoot(root string) http.Handler {
 		}
 		return false
 	}
-	protected := func(w http.ResponseWriter, r *http.Request) bool {
+	originOK := func(w http.ResponseWriter, r *http.Request) bool {
 		if denyMethod(w, r) {
-			return false
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
-		if err := r.ParseForm(); err != nil {
-			http.Error(w, "invalid form", 400)
-			return false
-		}
-		if r.PostForm.Get("csrf") != token {
-			http.Error(w, "invalid request token", 403)
 			return false
 		}
 		if origin := r.Header.Get("Origin"); origin != "" {
@@ -413,6 +414,70 @@ func webHandlerForRoot(root string) http.Handler {
 		}
 		return true
 	}
+	protected := func(w http.ResponseWriter, r *http.Request) bool {
+		if !originOK(w, r) {
+			return false
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "invalid form", 400)
+			return false
+		}
+		if r.PostForm.Get("csrf") != token {
+			http.Error(w, "invalid request token", 403)
+			return false
+		}
+		return true
+	}
+	mux.HandleFunc("/workspace/import", workspaceImportHandler(root, token, originOK))
+	mux.HandleFunc("/workspace/project", func(w http.ResponseWriter, r *http.Request) {
+		if !workspaceImportAllowed(root) || !protected(w, r) {
+			if !workspaceImportAllowed(root) {
+				http.Error(w, "Private workspace required", 403)
+			}
+			return
+		}
+		workspaceMu.Lock()
+		defer workspaceMu.Unlock()
+		unlock, err := lockDirectory(root)
+		if err != nil {
+			http.Error(w, "Workspace unavailable", 409)
+			return
+		}
+		defer unlock()
+		name := r.PostForm.Get("project")
+		if !managedWorkspaceProject(root, name) {
+			http.Error(w, "Not a managed import", 404)
+			return
+		}
+		switch r.PostForm.Get("action") {
+		case "download":
+			data, err := projectWorkspaceZIP(root, name)
+			if err != nil {
+				http.Error(w, "Export refused: "+err.Error(), 409)
+				return
+			}
+			downloadWorkspaceZIP(w, name+".zip", data)
+		case "remove":
+			if r.PostForm.Get("confirm") != name {
+				http.Error(w, "Type the exact project name to remove it", 400)
+				return
+			}
+			busy := false
+			live.Range(func(_, _ any) bool { busy = true; return false })
+			if busy {
+				http.Error(w, "Wait for active deliveries before removing projects", 409)
+				return
+			}
+			if err := os.RemoveAll(filepath.Join(root, name)); err != nil {
+				http.Error(w, "Removal incomplete; retry", 409)
+				return
+			}
+			http.Redirect(w, r, "/?notice="+url.QueryEscape("Removed "+name+" from workspace"), 303)
+		default:
+			http.Error(w, "Unknown project action", 400)
+		}
+	})
 	lab := &labWebState{status: "idle"}
 	strata := &strataWebState{status: "Ready"}
 	mux.HandleFunc("/strata", func(w http.ResponseWriter, r *http.Request) { strata.page(w, r, token, protected) })
@@ -807,6 +872,8 @@ func webHandlerForRoot(root string) http.Handler {
 		http.ServeFile(w, r, result.ZIP)
 	})
 	mux.HandleFunc("/submit", func(w http.ResponseWriter, r *http.Request) {
+		workspaceMu.Lock()
+		defer workspaceMu.Unlock()
 		if !protected(w, r) {
 			return
 		}
@@ -1027,6 +1094,10 @@ func webHandlerForRoot(root string) http.Handler {
 		http.Redirect(w, r, destination, http.StatusSeeOther)
 	})
 	mux.HandleFunc("/copy", func(w http.ResponseWriter, r *http.Request) {
+		if zdrActive() && !workspaceImportAllowed(root) {
+			http.Error(w, retentionBlocked().Error(), 403)
+			return
+		}
 		reviewMu.Lock()
 		defer reviewMu.Unlock()
 		if !protected(w, r) {
@@ -1049,7 +1120,7 @@ func webHandlerForRoot(root string) http.Handler {
 			http.Error(w, err.Error(), 500)
 			return
 		}
-		if revision := r.PostForm.Get("revision"); revision != "" && revision != fmt.Sprint(d.Revision) {
+		if revision := r.PostForm.Get("revision"); (zdrActive() || revision != "") && revision != fmt.Sprint(d.Revision) {
 			http.Error(w, "Review changed; reload before copying", 409)
 			return
 		}
@@ -1063,16 +1134,61 @@ func webHandlerForRoot(root string) http.Handler {
 			http.Error(w, "explicit COPY confirmation required", 400)
 			return
 		}
-		n, err := copyApprovedChanges(dir, files, &d)
+		n, err := copyApprovedChangesScoped(dir, files, &d, true)
 		if err != nil {
 			http.Error(w, "Copy blocked: "+err.Error(), 409)
 			return
 		}
 		http.Redirect(w, r, "/review?job="+url.QueryEscape(rel)+"&notice="+url.QueryEscape(fmt.Sprintf("Copied %d approved files. Rejected files left untouched.", n)), http.StatusSeeOther)
 	})
+	mux.HandleFunc("/workspace/changes", func(w http.ResponseWriter, r *http.Request) {
+		reviewMu.Lock()
+		defer reviewMu.Unlock()
+		if !protected(w, r) {
+			return
+		}
+		if r.PostForm.Get("confirm") != "EXPORT" {
+			http.Error(w, "Explicit export required", 400)
+			return
+		}
+		dir, err := scopedJob(r.PostForm.Get("job"))
+		if err != nil {
+			http.Error(w, "Unknown delivery", 400)
+			return
+		}
+		unlock, err := lockDirectory(dir)
+		if err != nil {
+			http.Error(w, "Delivery unavailable", 409)
+			return
+		}
+		defer unlock()
+		d, err := loadDecisions(dir)
+		if err != nil || r.PostForm.Get("revision") != fmt.Sprint(d.Revision) {
+			http.Error(w, "Review changed; reload before exporting", 409)
+			return
+		}
+		rv, err := workflowReview(dir)
+		if err != nil {
+			http.Error(w, "Review unavailable", 409)
+			return
+		}
+		data, err := approvedWorkspaceZIP(dir, rv, d)
+		if err != nil {
+			http.Error(w, "Export refused: "+err.Error(), 409)
+			return
+		}
+		downloadWorkspaceZIP(w, "pipkin-approved-changes.zip", data)
+	})
 	return retentionWeb(mux)
 }
 func serveWeb(raw, root string) error {
+	if zdrActive() && (filepath.Clean(root) == "/tmp/workspace" || os.Getenv("PIPKIN_ZDR_WEB_IMPORT") == "1") {
+		// The caller's workspace may be outside the write-confined session.
+		root = filepath.Join(zdrSession, "workspace")
+		if err := os.MkdirAll(root, 0700); err != nil {
+			return err
+		}
+	}
 	addr, err := parseListen(raw)
 	if err != nil {
 		return err

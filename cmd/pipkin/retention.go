@@ -17,7 +17,7 @@ var zdrEndpoint *url.URL
 
 func zdrActive() bool { return zdrSession != "" }
 func retentionBlocked() error {
-	return errors.New("unavailable in ZDR mode: persistent writes, external tools and exports are disabled")
+	return errors.New("unavailable in ZDR mode: persistent server writes and external tools are disabled")
 }
 
 func retentionEndpoint(raw string) (*url.URL, error) {
@@ -92,7 +92,7 @@ func retentionWeb(next http.Handler) http.Handler {
 		// Keep same-origin form POST origins intact; never send referrers cross-origin.
 		w.Header().Set("Referrer-Policy", "same-origin")
 		switch r.URL.Path {
-		case "/", "/prompt", "/submit", "/review", "/decision", "/help", "/about", "/overview":
+		case "/", "/workspace/import", "/workspace/project", "/workspace/changes", "/copy", "/prompt", "/submit", "/review", "/decision", "/help", "/about", "/overview":
 			next.ServeHTTP(w, r)
 		case "/retention":
 			if r.Method != http.MethodGet {

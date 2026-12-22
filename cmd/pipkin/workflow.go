@@ -117,7 +117,7 @@ func zipChecksums(input string) (map[string]string, error) {
 		return nil, e
 	}
 	defer zr.Close()
-	if err := validateZipEntries(zr); err != nil {
+	if err := validateZipEntries(&zr.Reader); err != nil {
 		return nil, err
 	}
 	m := map[string]string{}
@@ -1207,9 +1207,9 @@ func validateZipStrict(path string) error {
 		return e
 	}
 	defer zr.Close()
-	return validateZipEntries(zr)
+	return validateZipEntries(&zr.Reader)
 }
-func validateZipEntries(zr *zip.ReadCloser) error {
+func validateZipEntries(zr *zip.Reader) error {
 	if len(zr.File) > 10000 {
 		return errors.New("ZIP exceeds 10000 entries")
 	}

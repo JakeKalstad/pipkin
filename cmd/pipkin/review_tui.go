@@ -637,7 +637,12 @@ func showPager(r *bufio.Reader, title string, lines []string, toggle func() []st
 // Validate every destination before writing anything. Backups stay in the job
 // directory, and a failed application attempts to restore earlier writes.
 func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (int, error) {
-	if zdrActive() {
+	return copyApprovedChangesScoped(dir, files, d, false)
+}
+
+// Only the authenticated local web workflow may opt into volatile application.
+func copyApprovedChangesScoped(dir string, files []ReviewFile, d *reviewDecisions, sessionApply bool) (int, error) {
+	if zdrActive() && !sessionApply {
 		return 0, retentionBlocked()
 	}
 	unlock, err := lockDirectory(dir)
@@ -672,6 +677,9 @@ func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (in
 	if err != nil {
 		return 0, err
 	}
+	if zdrActive() && (!sessionApply || !workspaceImportAllowed(root) || !strictSessionJob(dir)) {
+		return 0, retentionBlocked()
+	}
 	unlockRoot, err := lockDirectory(root)
 	if err != nil {
 		return 0, err
@@ -690,6 +698,9 @@ func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (in
 	// Use archive bytes, not editable review-cache files, for the actual copy.
 	for file, expected := range map[string]string{"input.zip": job.InputSHA256, "result.zip": job.OutputSHA256} {
 		if expected == "" {
+			if zdrActive() {
+				return 0, errors.New("session archive hash missing")
+			}
 			continue
 		}
 		actual, e := shaFile(filepath.Join(dir, file))
@@ -707,6 +718,9 @@ func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (in
 	for _, f := range files {
 		if d.Decisions[f.Path] != decisionApproved || d.Applied[f.Path] {
 			continue
+		}
+		if (zdrActive() && !managedWorkspacePath(root, f.Path)) || removedImportedPath(root, f.Path) {
+			return 0, errors.New("approved change is outside an existing imported project")
 		}
 		if !safeArchivePath(f.Path, false) {
 			return 0, fmt.Errorf("unsafe proposed path: %q", f.Path)
@@ -736,6 +750,9 @@ func copyApprovedChanges(dir string, files []ReviewFile, d *reviewDecisions) (in
 			}
 		}
 		p := plan{f: f, target: target, mode: 0644}
+		if zdrActive() {
+			p.mode = 0600
+		}
 		old, e := os.ReadFile(target)
 		if e == nil {
 			p.existed = true

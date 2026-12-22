@@ -95,7 +95,7 @@ local controls ready from inference-side retention verified.
 ### Supported workflows
 
 - Web: free prompts with selected file context, multi-turn conversations,
-  deliveries, built-in agentic review, review decisions and read-only diffs.
+  deliveries, built-in agentic review, review decisions and diffs. Imported projects in the private session workspace can be modified or removed after explicit approval. Explicit browser ZIP downloads are allowed; they leave the session and may persist on the client.
 - TUI: live prompts, delivery creation, and review in the running session.
 - MCP: prompt, conversations, submit, jobs and review; unsupported tools are
   neither advertised nor callable.
@@ -107,7 +107,7 @@ a later process (`--workflow`, `--llm`, `--zip`, `--review`, `--apply`,
 `--output`) are intentionally rejected. The editor extension's conventional
 cross-process review/export workflow is not ZDR enabled. Model Lab, catalogue,
 experiments, external editors, spreadsheet writes, MkDocs, persistent setup
-and project changes are unavailable. Agentic workflows execute the native Go
+and changes outside the private imported workspace are unavailable. Agentic workflows execute the native Go
 stage runner rather than a Python subprocess.
 
 ## Inference side is a separate responsibility

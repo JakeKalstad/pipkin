@@ -505,7 +505,7 @@
 <body>
   {{template "console-nav" .}}
   <main class="wrap" id="main-content">
-    {{if .ZDR}}<p class="notice" role="status"><strong>Zero data retention</strong> · This session uses temporary RAM storage. Chats and reviews disappear on exit. Workspace changes and exports are disabled. Inference server retention is not verified.</p>{{end}}
+    {{if .ZDR}}<p class="notice" role="status"><strong>Zero data retention</strong> · This session uses temporary RAM storage. Chats and reviews disappear on exit. Only imported session files can be changed. Explicit browser downloads leave the session. Inference server retention is not verified.</p>{{end}}
     <div class="workspace-line"><span>Workspace · <code>{{.Root}}</code></span>{{if .ZDR}}<span>{{.Provider}} / {{.Model}}</span>{{else}}<a href="/settings">{{.Provider}} / {{.Model}}</a>{{end}}</div>
     {{if .ConfigIssue}}<p class="error" role="alert">Configuration: {{.ConfigIssue}} · <a href="/profiles">Review settings</a></p>{{end}}
     {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}{{if .Error}}<p class="error" role="alert">
@@ -792,6 +792,46 @@
           href="{{if .ShowHidden}}/{{else}}/?hidden=1{{end}}">{{if .ShowHidden}}Hide hidden files{{else}}Show hidden
           files{{end}}</a></nav>
     </div>
+    {{if .WorkspaceImport}}<section class="card">
+      <h2>Workspace files</h2>
+      <p class="sub">Import a ZIP, individual files, or a folder. Each upload creates a separate project; existing files are never overwritten. Limits: 16 MiB per upload, 8 MiB per file, 32 MiB expanded ZIP, 1,000 entries.</p>
+      {{if .ZDR}}<p class="meta">Imported files, reviews and applied changes stay in the private memory-only session. Download only what you intend to retain on your own device before the session ends.</p>{{end}}
+      <form method="post" action="/workspace/import" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="{{.Token}}">
+        <label for="workspace-archive">Project ZIP</label>
+        <input id="workspace-archive" type="file" name="archive" accept=".zip,application/zip" required>
+        <button type="submit">Import ZIP</button>
+      </form>
+      <form method="post" action="/workspace/import" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="{{.Token}}">
+        <label for="workspace-files">Individual files</label>
+        <input id="workspace-files" type="file" name="files" multiple required>
+        <button type="submit">Upload files</button>
+      </form>
+      <form method="post" action="/workspace/import" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="{{.Token}}">
+        <label for="workspace-folder">Folder (use ZIP if your browser does not support folder selection)</label>
+        <input id="workspace-folder" type="file" name="files" webkitdirectory multiple required>
+        <button type="submit">Upload folder</button>
+      </form>
+      {{range .WorkspaceProjects}}
+      <details>
+        <summary>{{.}}</summary>
+        <form method="post" action="/workspace/project">
+          <input type="hidden" name="csrf" value="{{$.Token}}">
+          <input type="hidden" name="project" value="{{.}}">
+          <button name="action" value="download" class="secondary">Download current project ZIP</button>
+        </form>
+        <form method="post" action="/workspace/project">
+          <input type="hidden" name="csrf" value="{{$.Token}}">
+          <input type="hidden" name="project" value="{{.}}">
+          <p class="meta">Removes the imported files, not previous delivery snapshots. {{if $.ZDR}}Snapshots disappear at session end.{{end}}</p>
+          <label>Type {{.}} to confirm<input name="confirm" required autocomplete="off"></label>
+          <button name="action" value="remove" class="danger">Remove project</button>
+        </form>
+      </details>
+      {{end}}
+    </section>{{end}}
     <div class="columns">
       <section>
         <div class="card">
@@ -1014,10 +1054,10 @@
       <h3>{{if eq $.Mode "current"}}Current workspace{{else}}Submitted ZIP{{end}} → Returned ZIP</h3>
       <pre class="unified-diff">{{range .Diff}}<span class="diff-line {{.Kind}}">{{.Text}}</span>{{end}}</pre>
     </section>{{end}}
-    {{if not .ZDR}}<div class="card" id="copy-changes">
-      <h2>Copy approved changes into the working tree</h2>
+    {{if or (not .ZDR) .WorkspaceImport}}<div class="card" id="copy-changes">
+      <h2>{{if .ZDR}}Apply approved changes to the temporary imported project{{else}}Copy approved changes into the working tree{{end}}</h2>
       <p class="sub">Rejected files remain untouched. Pipkin saves backups and checks the original hashes before writing
-        anything.</p>
+        anything. {{if .ZDR}}Only imported project files can change; host files remain read-only.{{end}}</p>
       <form method="post" action="/copy"><input type="hidden" name="revision" value="{{.ReviewRevision}}"><input
           type="hidden" name="csrf" value="{{.Token}}"><input type="hidden" name="job" value="{{.Job}}"><label><input
             type="checkbox" required> I have reviewed these changes and wish to copy the approved files.</label>
@@ -1025,6 +1065,17 @@
             0)}}disabled{{end}}>Copy {{.ReadyToCopy}} approved files</button></p>
       </form>{{if gt .Pending 0}}<p class="meta">Decide on all {{.Pending}} pending files first.</p>{{end}}
     </div>{{end}}
+    <div class="card">
+      <h2>Download approved changes</h2>
+      <p class="sub">Exports approved additions and replacements under files/ and a changes.json manifest listing deletions and original hashes. Rejected files are excluded. {{if .ZDR}}This explicit download leaves the volatile session and may be retained by your browser or device.{{end}}</p>
+      <form method="post" action="/workspace/changes">
+        <input type="hidden" name="csrf" value="{{.Token}}">
+        <input type="hidden" name="job" value="{{.Job}}">
+        <input type="hidden" name="revision" value="{{.ReviewRevision}}">
+        <label><input type="checkbox" required> I intend to save these approved changes to my device.</label>
+        <button name="confirm" value="EXPORT" {{if or (gt .Pending 0) (eq .Approved 0)}}disabled{{end}}>Download approved changes ZIP</button>
+      </form>
+    </div>
     <script>
       const jump = document.getElementById('jump-file');
       const pendingOnly = document.getElementById('pending-only');
